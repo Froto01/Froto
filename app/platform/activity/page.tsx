@@ -97,14 +97,16 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     where: buildOpenBidListingCountFilter(company.id, new Date()),
   });
   // Full company totals are separate from the deliberately capped recent lists below.
-  const [allListingCount, allTenderCount, allRequirementCount, allResponseCount, wonTenderResponses, allBidCount, wonBids] = await Promise.all([
+  const [allListingCount, allTenderCount, allRequirementCount, allResponseCount, wonTenderResponses, allBidCount, wonBids, wonGuestAuctions, wonSpotRequirements] = await Promise.all([
     prisma.listing.count({ where: { companyId: company.id } }),
     prisma.tender.count({ where: { companyId: company.id } }),
     prisma.spotRequirement.count({ where: { companyId: company.id } }),
     prisma.tenderResponse.count({ where: { companyId: company.id } }),
-    prisma.tenderResponse.count({ where: { companyId: company.id, status: "AWARDED" } }),
+    prisma.tender.count({ where: { awardedResponse: { is: { companyId: company.id } } } }),
     prisma.bid.count({ where: { bidderCompanyId: company.id } }),
     prisma.listing.count({ where: { awardedBid: { is: { bidderCompanyId: company.id } } } }),
+    prisma.guestAuction.count({ where: { awardedBid: { is: { bidderCompanyId: company.id } } } }),
+    prisma.spotRequirement.count({ where: { awardedOffer: { is: { companyId: company.id } } } }),
   ]);
   const filteredListingCount = listingFilter.view === "all" ? allListingCount : await prisma.listing.count({ where: listingFilter.where });
   const listingPagination = listingPage(pageParam, filteredListingCount);
@@ -230,7 +232,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
           <Card className="rounded-[1.4rem] border-froto-blue/10 bg-white shadow-md shadow-froto-navy/5"><CardContent className="pt-6"><PackageCheck className="h-5 w-5 text-froto-blue" /><p className="mt-4 text-xs font-medium text-slate-500">All listings</p><p className="mt-1 text-2xl font-semibold text-froto-navy">{allListingCount}</p></CardContent></Card>
           <Card className="rounded-[1.4rem] border-froto-teal/10 bg-white shadow-md shadow-froto-navy/5"><CardContent className="pt-6"><BarChart3 className="h-5 w-5 text-froto-teal" /><p className="mt-4 text-xs font-medium text-slate-500">Open listings bid on</p><p className="mt-1 text-2xl font-semibold text-froto-navy">{openBidListingCount}</p></CardContent></Card>
           <Card className="rounded-[1.4rem] border-froto-green/10 bg-white shadow-md shadow-froto-navy/5"><CardContent className="pt-6"><ClipboardList className="h-5 w-5 text-froto-green" /><p className="mt-4 text-xs font-medium text-slate-500">My tenders</p><p className="mt-1 text-2xl font-semibold text-froto-navy">{allTenderCount}</p></CardContent></Card>
-          <Card className="rounded-[1.4rem] border-froto-cyan/10 bg-white shadow-md shadow-froto-navy/5"><CardContent className="pt-6"><Trophy className="h-5 w-5 text-froto-cyan" /><p className="mt-4 text-xs font-medium text-slate-500">Awards won (partial)</p><p className="mt-1 text-2xl font-semibold text-froto-navy">{wonBids + wonTenderResponses + guestAuctions.length}</p><p className="mt-1 text-xs text-slate-500">All marketplace listing awards and awarded tender responses, plus awards in the loaded guest records only. Excludes spot requirement awards.</p></CardContent></Card>
+          <Card className="rounded-[1.4rem] border-froto-cyan/10 bg-white shadow-md shadow-froto-navy/5"><CardContent className="pt-6"><Trophy className="h-5 w-5 text-froto-cyan" /><p className="mt-4 text-xs font-medium text-slate-500">Recorded awards won</p><p className="mt-1 text-2xl font-semibold text-froto-navy">{wonBids + wonTenderResponses + wonGuestAuctions + wonSpotRequirements}</p><p className="mt-1 text-xs text-slate-500">Marketplace {wonBids} · Tenders {wonTenderResponses} · Guest {wonGuestAuctions} · Spot requirements {wonSpotRequirements}. Counts recorded winning selections, not completed jobs or payments.</p></CardContent></Card>
           <Card className="rounded-[1.4rem] border-froto-navy/10 bg-white shadow-md shadow-froto-navy/5"><CardContent className="pt-6"><CircleDollarSign className="h-5 w-5 text-froto-navy" /><p className="mt-4 text-xs font-medium text-slate-500">Completed job value</p><p className="mt-1 text-2xl font-semibold text-froto-navy">{formatAUD(completedValue)}</p></CardContent></Card>
         </section>
 
