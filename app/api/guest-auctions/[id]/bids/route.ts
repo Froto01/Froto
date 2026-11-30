@@ -19,12 +19,21 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   try { body = (await request.json()) as Record<string, unknown>; }
   catch { return NextResponse.json({ error: "Invalid bid payload." }, { status: 400 }); }
 
+  // Only numbers and ordinary decimal strings represent a bid. Reject JSON
+  // coercion (booleans/arrays), null payloads and values outside Decimal(12,2).
+  if (!body || (typeof body.amount !== "number" && typeof body.amount !== "string")) {
+    return NextResponse.json({ error: "Provide a valid bid amount." }, { status: 400 });
+  }
+  if (typeof body.amount === "string" && !/^\d+(?:\.\d{1,2})?$/.test(body.amount.trim())) {
+    return NextResponse.json({ error: "Provide a valid bid amount with no more than two decimal places." }, { status: 400 });
+  }
   const amount = Number(body.amount);
   const serviceDescription = typeof body.serviceDescription === "string" ? body.serviceDescription.trim().slice(0, 1500) : "";
   const leadTime = typeof body.leadTime === "string" ? body.leadTime.trim().slice(0, 250) : "";
   const notes = typeof body.notes === "string" ? body.notes.trim().slice(0, 1000) : "";
   if (!Number.isFinite(amount) || amount <= 0) return NextResponse.json({ error: "Provide a bid amount greater than zero." }, { status: 400 });
   if (!/^\d+(?:\.\d{1,2})?$/.test(String(amount))) return NextResponse.json({ error: "Bid amounts must have no more than two decimal places." }, { status: 400 });
+  if (amount > 9_999_999_999.99) return NextResponse.json({ error: "Bid amount exceeds the supported maximum." }, { status: 400 });
 
   // The award route updates the same parent row. The row lock serializes
   // insertion with an award, so stale preflight reads cannot admit late bids.
