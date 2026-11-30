@@ -15,7 +15,6 @@ import {
   ChevronDown,
   ClipboardList,
   PackageCheck,
-  Pencil,
   Plus,
   RadioTower,
   ShieldCheck,
@@ -65,7 +64,7 @@ export default async function DashboardPage() {
 
   const [
     activeListingCount,
-    companyListings,
+    allListingCount,
     openBidListingCount,
     unfinishedJobCount,
     providerJobCount,
@@ -78,12 +77,7 @@ export default async function DashboardPage() {
     companySpotRequirements,
   ] = await Promise.all([
     prisma.listing.count({ where: { companyId: company.id, status: "ACTIVE" } }),
-    prisma.listing.findMany({
-      where: { companyId: company.id },
-      orderBy: { createdAt: "desc" },
-      include: { _count: { select: { bids: true } } },
-      take: 12,
-    }),
+    prisma.listing.count({ where: { companyId: company.id } }),
     prisma.listing.count({ where: openBidListingFilter }),
     prisma.job.count({ where: jobCountFilters.unfinished }),
     prisma.job.count({ where: jobCountFilters.providerJobs }),
@@ -201,14 +195,21 @@ export default async function DashboardPage() {
             })}
           </CardContent></DashboardSection>
 
-        <DashboardSection title="My listings" subtitle="Capacity controls" count={companyListings.length} icon={<PackageCheck className="h-5 w-5" />} className="border-froto-blue/10"><CardContent className="space-y-3">
-            {companyListings.length === 0 ? <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 text-sm text-slate-500">No listings yet. Create capacity when you are ready to go to market.</div> : companyListings.map((listing) => {
-              const biddingExpired = Boolean(listing.biddingClosesAt && listing.biddingClosesAt.getTime() <= dashboardLoadedAt);
-              const displayStatus = listing.status === "ACTIVE" && biddingExpired ? "CLOSED" : listing.status;
-              const statusClass = displayStatus === "ACTIVE" ? "bg-froto-green text-white" : displayStatus === "PAUSED" ? "bg-amber-100 text-amber-800" : "bg-slate-200 text-slate-700";
-              return <div key={listing.id} className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-froto-navy">{listing.title}</p><Badge className={statusClass}>{statusLabel(displayStatus)}</Badge><Badge className="border border-froto-blue/15 bg-blue-50 text-froto-blue hover:bg-blue-50">{listing._count.bids} bid{listing._count.bids === 1 ? "" : "s"}</Badge></div><p className="mt-1 text-sm text-slate-500">{listing.listingType === "Transport Lane" ? `${listing.origin ?? "Origin"} to ${listing.destination ?? "Destination"}` : listing.location ?? "Warehouse space"}</p><p className="mt-1 text-xs text-slate-500">{displayStatus === "PAUSED" ? "Hidden from the marketplace until reopened" : listing._count.bids === 0 ? "Editable until the first bid is placed" : "Editing locked after bidding started · cancellation still available until award"}</p></div><div className="flex gap-2"><Button asChild variant="outline" className="gap-2 border-froto-blue/15 bg-white text-froto-navy"><Link href={`/platform/listing/${listing.id}`}>View</Link></Button><Button asChild className="gap-2 bg-froto-navy hover:bg-[#0a356f]"><Link href={`/platform/listings/${listing.id}/edit`}><Pencil className="h-4 w-4" />Manage</Link></Button></div></div>;
-            })}
-          </CardContent></DashboardSection>
+        <Card className="rounded-[1.75rem] border-froto-blue/10 bg-white shadow-md shadow-froto-navy/5">
+          <CardHeader>
+            <CardTitle className="text-lg text-froto-navy">My listings</CardTitle>
+            <p className="text-sm text-slate-500">Capacity management and full history are in My Business.</p>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-slate-500">All listings</p>
+              <p className="mt-1 text-2xl font-semibold text-froto-navy">{allListingCount}</p>
+            </div>
+            <Button asChild variant="outline" className="border-froto-blue/15 text-froto-navy">
+              <Link href="/platform/activity?listingView=all#listings">View all listings <ArrowRight className="h-4 w-4" /></Link>
+            </Button>
+          </CardContent>
+        </Card>
 
         <section className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
           <DashboardSection title="My jobs" subtitle="Post-award work" count={jobs.length} icon={<BriefcaseBusiness className="h-5 w-5" />} className="border-froto-blue/10"><CardContent className="space-y-3">
