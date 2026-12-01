@@ -17,8 +17,16 @@ async function getOfferContext(id: string, userId: string) {
   return { user, membership, requirement };
 }
 
-function parseOfferBody(body: Record<string, unknown>) {
+function parseOfferBody(input: unknown) {
+  if (!input || typeof input !== "object" || Array.isArray(input)) return null;
+  const body = input as Record<string, unknown>;
+  // Keep ordinary decimal strings and numeric amounts; reject coercion and
+  // amounts that cannot be stored in the existing Decimal(12,2) column.
+  if (typeof body.amount !== "number" && typeof body.amount !== "string") return null;
+  if (typeof body.amount === "string" && !/^\d+(?:\.\d{1,2})?$/.test(body.amount.trim())) return null;
   const amount = Number(body.amount);
+  if (!Number.isFinite(amount) || amount <= 0 || amount > 9_999_999_999.99 ||
+      !/^\d+(?:\.\d{1,2})?$/.test(String(amount))) return null;
   const serviceDescription = typeof body.serviceDescription === "string" ? body.serviceDescription.trim().slice(0, 1500) : "";
   const leadTime = typeof body.leadTime === "string" ? body.leadTime.trim().slice(0, 250) : "";
   const notes = typeof body.notes === "string" ? body.notes.trim().slice(0, 1000) : "";
@@ -42,13 +50,13 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const windowError = offerWindowError(requirement);
   if (windowError) return windowError;
 
-  let body: Record<string, unknown>;
-  try { body = (await request.json()) as Record<string, unknown>; }
+  let body: unknown;
+  try { body = await request.json(); }
   catch { return NextResponse.json({ error: "Invalid offer payload." }, { status: 400 }); }
 
-  const { amount, serviceDescription, leadTime, notes } = parseOfferBody(body);
-  if (!Number.isFinite(amount) || amount <= 0) return NextResponse.json({ error: "Provide an offer amount greater than zero." }, { status: 400 });
-  if (!/^\d+(?:\.\d{1,2})?$/.test(String(amount))) return NextResponse.json({ error: "Offer amounts can have no more than two decimal places." }, { status: 400 });
+  const parsed = parseOfferBody(body);
+  if (!parsed) return NextResponse.json({ error: "Provide a valid positive offer amount with no more than two decimal places and within the supported maximum." }, { status: 400 });
+  const { amount, serviceDescription, leadTime, notes } = parsed;
 
   // An award writes this parent row. Lock it before the final OPEN/window check:
   // preflight alone permits a delayed INSERT after an award has committed.
@@ -125,13 +133,13 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (!existing) return NextResponse.json({ error: "Your company has not submitted an offer to this requirement." }, { status: 404 });
   if (existing.status !== "SUBMITTED") return NextResponse.json({ error: "This offer can no longer be revised." }, { status: 409 });
 
-  let body: Record<string, unknown>;
-  try { body = (await request.json()) as Record<string, unknown>; }
+  let body: unknown;
+  try { body = await request.json(); }
   catch { return NextResponse.json({ error: "Invalid offer payload." }, { status: 400 }); }
 
-  const { amount, serviceDescription, leadTime, notes } = parseOfferBody(body);
-  if (!Number.isFinite(amount) || amount <= 0) return NextResponse.json({ error: "Provide an offer amount greater than zero." }, { status: 400 });
-  if (!/^\d+(?:\.\d{1,2})?$/.test(String(amount))) return NextResponse.json({ error: "Offer amounts can have no more than two decimal places." }, { status: 400 });
+  const parsed = parseOfferBody(body);
+  if (!parsed) return NextResponse.json({ error: "Provide a valid positive offer amount with no more than two decimal places and within the supported maximum." }, { status: 400 });
+  const { amount, serviceDescription, leadTime, notes } = parsed;
 
   // Award also uses Serializable and writes this requirement and its offers.
   // Re-read both rows inside the same isolation boundary: a preflight check
