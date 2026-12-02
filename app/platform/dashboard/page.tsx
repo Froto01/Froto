@@ -71,7 +71,7 @@ export default async function DashboardPage() {
     completedJobCount,
     jobs,
     recentJobEvents,
-    companyTenders,
+    allTenderCount,
     responseCount,
     unreadNotificationCount,
     allRequirementCount,
@@ -109,12 +109,7 @@ export default async function DashboardPage() {
       },
       take: 6,
     }),
-    prisma.tender.findMany({
-      where: { companyId: company.id },
-      orderBy: { createdAt: "desc" },
-      include: { _count: { select: { responses: true } } },
-      take: 4,
-    }),
+    prisma.tender.count({ where: { companyId: company.id } }),
     prisma.tenderResponse.count({ where: { companyId: company.id } }),
     prisma.notification.count({
       where: {
@@ -133,7 +128,6 @@ export default async function DashboardPage() {
     { label: "Provider jobs", value: providerJobCount, detail: "Non-cancelled jobs on the supplier side", icon: RadioTower, tone: "cyan", href: "/platform/activity#transactions" },
     { label: "Completed", value: completedJobCount, detail: "Finished Froto jobs", icon: CheckCircle2, tone: "navy", href: "/platform/activity#transactions" },
   ];
-  const dashboardLoadedAt = new Date().getTime();
 
   const toneClasses: Record<string, string> = {
     blue: "bg-blue-50 text-froto-blue ring-blue-100",
@@ -236,13 +230,29 @@ export default async function DashboardPage() {
             </CardContent></DashboardSection>
         </section>
 
-        <DashboardSection title="Tender activity" subtitle="Structured sourcing" count={companyTenders.length} icon={<ClipboardList className="h-5 w-5" />} className="border-froto-green/10"><CardContent className="space-y-3">
-            {companyTenders.length === 0 ? <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 text-sm text-slate-500">No tenders created yet. Your company has submitted {responseCount} tender response{responseCount === 1 ? "" : "s"}.</div> : companyTenders.map((tender) => {
-              const state = tender.awardedResponseId ? "Awarded" : tender.responseClosesAt.getTime() <= dashboardLoadedAt ? "Closed" : "Open";
-              return <Link key={tender.id} href={`/platform/tenders/${tender.id}`} className="block rounded-2xl border border-froto-green/10 bg-emerald-50/30 p-4 transition-colors hover:bg-emerald-50/60"><div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-froto-navy">{tender.title}</p><Badge className={state === "Open" ? "bg-froto-green text-white" : "bg-froto-navy text-white"}>{state}</Badge></div><p className="mt-1 text-sm text-slate-500">{tender._count.responses} response{tender._count.responses === 1 ? "" : "s"}</p></div><span className="text-sm font-medium text-froto-teal">View tender</span></div></Link>;
-            })}
-            <Button asChild variant="outline" className="border-froto-green/15 text-froto-navy"><Link href="/platform#tenders">Open Tender marketplace</Link></Button>
-          </CardContent></DashboardSection>
+        <Card className="rounded-[1.75rem] border-froto-green/10 bg-white shadow-md shadow-froto-navy/5">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-lg text-froto-navy"><ClipboardList className="h-5 w-5 text-froto-green" aria-hidden="true" />Tender activity</CardTitle>
+            <p className="text-sm text-slate-500">Full tender management and response history are in My Business.</p>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+              <div>
+                <p className="text-xs font-medium text-slate-500">All tenders created</p>
+                <p className="mt-1 text-2xl font-semibold text-froto-navy">{allTenderCount}</p>
+              </div>
+              <Button asChild variant="outline"><Link href="/platform/activity#tenders">View all tenders <ArrowRight className="h-4 w-4" /></Link></Button>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+              <div>
+                <p className="text-xs font-medium text-slate-500">All tender responses</p>
+                <p className="mt-1 text-2xl font-semibold text-froto-navy">{responseCount}</p>
+              </div>
+              <Button asChild variant="outline"><Link href="/platform/activity#awards">View all responses <ArrowRight className="h-4 w-4" /></Link></Button>
+            </div>
+            <Button asChild variant="outline" className="justify-self-start border-froto-green/15 text-froto-navy"><Link href="/platform#tenders">Open Tender marketplace</Link></Button>
+          </CardContent>
+        </Card>
       </div>
     </main>
   );
