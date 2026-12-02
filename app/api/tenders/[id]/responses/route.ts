@@ -32,25 +32,43 @@ export async function POST(
     return NextResponse.json({ error: "Create a company before responding." }, { status: 403 });
   }
 
-  let body: { amount?: number; serviceDescription?: string; leadTime?: string; notes?: string };
+  let raw: unknown;
   try {
-    body = (await request.json()) as typeof body;
+    raw = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid tender response request." }, { status: 400 });
   }
-  const amount = Number(body.amount);
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    return NextResponse.json({ error: "Invalid tender response request." }, { status: 400 });
+  }
+  const body = raw as Record<string, unknown>;
+  const rawAmount = body.amount;
+  // Check the original string before conversion, so extra decimal digits cannot
+  // disappear through JavaScript number rounding. Preserve numeric JSON inputs.
+  if (
+    (typeof rawAmount !== "number" && typeof rawAmount !== "string") ||
+    (typeof rawAmount === "string" && !/^\d+(?:\.\d{1,2})?$/.test(rawAmount.trim()))
+  ) {
+    return NextResponse.json({ error: "Provide a valid decimal response amount." }, { status: 400 });
+  }
+  const amount = Number(rawAmount);
   if (!Number.isFinite(amount) || amount <= 0) {
     return NextResponse.json({ error: "Provide a response amount greater than zero." }, { status: 400 });
   }
-
-  // TenderResponse.amount is Decimal(12, 2). Reject values that would be
-  // rounded or overflow on insert, rather than persisting a different quote.
+  // TenderResponse.amount is Decimal(12, 2).
   if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(String(amount))) {
     return NextResponse.json(
       { error: "Response amounts must fit the supported currency range and have no more than two decimal places." },
       { status: 400 }
     );
   }
+  const { serviceDescription, leadTime, notes } = body;
+  for (const field of [serviceDescription, leadTime, notes]) {
+    if (field != null && typeof field !== "string") {
+      return NextResponse.json({ error: "Tender response details must be text." }, { status: 400 });
+    }
+  }
+  const cleanText = (value: unknown) => typeof value === "string" ? value.trim() || null : null;
 
   // An award updates this same tender row. Lock and recheck the parent inside
   // the INSERT transaction so a delayed request cannot respond after award.
@@ -85,9 +103,9 @@ export async function POST(
         companyId: membership.companyId,
         submittedByUserId: user.id,
         amount,
-        serviceDescription: body.serviceDescription?.trim() || null,
-        leadTime: body.leadTime?.trim() || null,
-        notes: body.notes?.trim() || null,
+        serviceDescription: cleanText(serviceDescription),
+        leadTime: cleanText(leadTime),
+        notes: cleanText(notes),
       },
     });
     await tx.notification.create({
