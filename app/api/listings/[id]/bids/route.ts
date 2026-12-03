@@ -57,7 +57,11 @@ export async function POST(
   // Reject malformed JSON shapes before coercion; preserve number/string inputs.
   if (
     !body ||
-    (typeof body.amount !== "number" && typeof body.amount !== "string")
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    (typeof body.amount !== "number" && typeof body.amount !== "string") ||
+    // Validate original decimal text before Number() can round or coerce it.
+    (typeof body.amount === "string" && !/^\d+(?:\.\d{1,2})?$/.test(body.amount.trim()))
   ) {
     return NextResponse.json(
       { error: "Enter a valid bid amount." },
