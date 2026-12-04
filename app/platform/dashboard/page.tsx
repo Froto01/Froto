@@ -123,7 +123,7 @@ export default async function DashboardPage() {
 
   const metrics = [
     { label: "Active listings", value: activeListingCount, detail: "ACTIVE-status capacity (bid windows may have closed)", icon: PackageCheck, tone: "blue", href: "/platform/activity?listingView=active#listings" },
-    { label: "Open listings bid on", value: openBidListingCount, detail: "Distinct unawarded listings with bidding still open", icon: BarChart3, tone: "teal", href: "/platform/activity#bids" },
+    { label: "Open listings bid on", value: openBidListingCount, detail: "Distinct unawarded listings with bidding still open", icon: BarChart3, tone: "teal", href: "/platform/activity#open-bid-listings" },
     { label: "Unfinished jobs", value: unfinishedJobCount, detail: "Excludes completed and cancelled jobs", icon: BriefcaseBusiness, tone: "green", href: "/platform/activity#transactions" },
     { label: "Provider jobs", value: providerJobCount, detail: "Non-cancelled jobs on the supplier side", icon: RadioTower, tone: "cyan", href: "/platform/activity#transactions" },
     { label: "Completed", value: completedJobCount, detail: "Finished Froto jobs", icon: CheckCircle2, tone: "navy", href: "/platform/activity#transactions" },
