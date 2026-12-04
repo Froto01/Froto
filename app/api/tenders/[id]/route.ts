@@ -78,10 +78,11 @@ export async function GET(
     : viewerResponse
       ? [viewerResponse]
       : [];
-  const canSeeAwardResult = Boolean(tender.awardedResponseId && (isOwner || viewerResponse));
   const isWinningSupplier = Boolean(
     viewerResponse && tender.awardedResponseId === viewerResponse.id
   );
+  // The awarded price and identity are private to the contracting parties.
+  const canSeeAwardResult = Boolean(tender.awardedResponseId && (isOwner || isWinningSupplier));
   const canOpenJob = Boolean(
     tender.job &&
       viewerCompanyId &&
@@ -121,7 +122,7 @@ export async function GET(
           ? "UNSUCCESSFUL"
           : viewerResponse.status
       : null,
-    awardedResponseId: tender.awardedResponseId,
+    awardedResponseId: canSeeAwardResult ? tender.awardedResponseId : null,
     awardedCompanyName: canSeeAwardResult ? awardedResponse?.company.name ?? null : null,
     awardedAmount: canSeeAwardResult && awardedResponse ? Number(awardedResponse.amount) : null,
     awardedAt: tender.awardedAt?.toISOString() ?? null,
@@ -211,6 +212,12 @@ export async function PATCH(
   try {
     const tender = await prisma.$transaction(
       async (tx) => {
+        // Share the parent-row lock with the tender response draft (#60).
+        // Read the response count only after acquiring the lock.
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Tender" WHERE "id" = ${id} FOR UPDATE
+        `;
+        if (locked.length !== 1) throw new Error("NOT_FOUND");
         const current = await tx.tender.findUnique({
           where: { id },
           include: { _count: { select: { responses: true } } },
@@ -222,8 +229,15 @@ export async function PATCH(
         if (current.responseClosesAt.getTime() <= Date.now()) throw new Error("CLOSED");
         if (current._count.responses > 0) throw new Error("RESPONSES_EXIST");
 
-        return tx.tender.update({
-          where: { id },
+        const claimed = await tx.tender.updateMany({
+          where: {
+            id,
+            companyId: membership.companyId,
+            status: "OPEN",
+            awardedResponseId: null,
+            responseClosesAt: { gt: new Date() },
+            responses: { none: {} },
+          },
           data: {
             title,
             productDescription,
@@ -237,13 +251,21 @@ export async function PATCH(
             notes: body.notes?.trim() || null,
           },
         });
+        if (claimed.count !== 1) throw new Error("STALE_EDIT");
+        return { id: current.id };
       },
       { isolationLevel: "Serializable" }
     );
 
     return NextResponse.json({ success: true, tenderId: tender.id });
   } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2034") {
+      return NextResponse.json({ error: "This tender changed while editing. Refresh and try again." }, { status: 409 });
+    }
     if (error instanceof Error) {
+      if (error.message === "STALE_EDIT") {
+        return NextResponse.json({ error: "This tender changed while editing. Refresh and try again." }, { status: 409 });
+      }
       if (error.message === "NOT_FOUND") {
         return NextResponse.json({ error: "Tender not found." }, { status: 404 });
       }
