@@ -1,4 +1,3 @@
-import Image from "next/image";
 import { DashboardSection } from "@/components/dashboard-section";
 import Link from "next/link";
 import { auth } from "@clerk/nextjs/server";
@@ -16,7 +15,6 @@ import {
   ChevronDown,
   ClipboardList,
   PackageCheck,
-  Pencil,
   Plus,
   RadioTower,
   ShieldCheck,
@@ -66,25 +64,20 @@ export default async function DashboardPage() {
 
   const [
     activeListingCount,
-    companyListings,
+    allListingCount,
     openBidListingCount,
     unfinishedJobCount,
     providerJobCount,
     completedJobCount,
     jobs,
     recentJobEvents,
-    companyTenders,
+    allTenderCount,
     responseCount,
     unreadNotificationCount,
-    companySpotRequirements,
+    allRequirementCount,
   ] = await Promise.all([
     prisma.listing.count({ where: { companyId: company.id, status: "ACTIVE" } }),
-    prisma.listing.findMany({
-      where: { companyId: company.id },
-      orderBy: { createdAt: "desc" },
-      include: { _count: { select: { bids: true } } },
-      take: 12,
-    }),
+    prisma.listing.count({ where: { companyId: company.id } }),
     prisma.listing.count({ where: openBidListingFilter }),
     prisma.job.count({ where: jobCountFilters.unfinished }),
     prisma.job.count({ where: jobCountFilters.providerJobs }),
@@ -116,12 +109,7 @@ export default async function DashboardPage() {
       },
       take: 6,
     }),
-    prisma.tender.findMany({
-      where: { companyId: company.id },
-      orderBy: { createdAt: "desc" },
-      include: { _count: { select: { responses: true } } },
-      take: 4,
-    }),
+    prisma.tender.count({ where: { companyId: company.id } }),
     prisma.tenderResponse.count({ where: { companyId: company.id } }),
     prisma.notification.count({
       where: {
@@ -130,22 +118,16 @@ export default async function DashboardPage() {
         OR: [{ recipientUserId: null }, { recipientUserId: user.id }],
       },
     }),
-    prisma.spotRequirement.findMany({
-      where: { companyId: company.id },
-      orderBy: { createdAt: "desc" },
-      include: { _count: { select: { offers: true } } },
-      take: 12,
-    }),
+    prisma.spotRequirement.count({ where: { companyId: company.id } }),
   ]);
 
   const metrics = [
     { label: "Active listings", value: activeListingCount, detail: "ACTIVE-status capacity (bid windows may have closed)", icon: PackageCheck, tone: "blue", href: "/platform/activity?listingView=active#listings" },
-    { label: "Open listings bid on", value: openBidListingCount, detail: "Distinct unawarded listings with bidding still open", icon: BarChart3, tone: "teal", href: "/platform/activity#bids" },
+    { label: "Open listings bid on", value: openBidListingCount, detail: "Distinct unawarded listings with bidding still open", icon: BarChart3, tone: "teal", href: "/platform/activity#open-bid-listings" },
     { label: "Unfinished jobs", value: unfinishedJobCount, detail: "Excludes completed and cancelled jobs", icon: BriefcaseBusiness, tone: "green", href: "/platform/activity#transactions" },
     { label: "Provider jobs", value: providerJobCount, detail: "Non-cancelled jobs on the supplier side", icon: RadioTower, tone: "cyan", href: "/platform/activity#transactions" },
     { label: "Completed", value: completedJobCount, detail: "Finished Froto jobs", icon: CheckCircle2, tone: "navy", href: "/platform/activity#transactions" },
   ];
-  const dashboardLoadedAt = new Date().getTime();
 
   const toneClasses: Record<string, string> = {
     blue: "bg-blue-50 text-froto-blue ring-blue-100",
@@ -157,10 +139,9 @@ export default async function DashboardPage() {
 
   return (
     <main className="min-h-screen bg-gradient-to-b from-froto-ice via-slate-50 to-white pb-16">
-      <header className="border-b border-froto-blue/10 bg-white/95 shadow-sm shadow-froto-navy/5 backdrop-blur">
+      <div className="border-b border-froto-blue/10 bg-white/95 shadow-sm shadow-froto-navy/5 backdrop-blur">
         <div className="mx-auto flex max-w-6xl flex-col gap-4 px-4 py-5 sm:flex-row sm:items-center sm:justify-between">
           <div className="flex items-center gap-4">
-            <Image src="/brand/froto-mark.svg" alt="Froto" width={54} height={54} className="h-12 w-12 rounded-2xl bg-froto-ice p-2 ring-1 ring-froto-blue/10" />
             <div>
               <p className="text-xs font-semibold uppercase tracking-[0.18em] text-froto-blue">Froto dashboard</p>
               <h1 className="mt-1 text-2xl font-semibold tracking-tight text-froto-navy">{company.name}</h1>
@@ -176,7 +157,7 @@ export default async function DashboardPage() {
             <Button asChild variant="outline" className="gap-2 border-froto-teal/15 bg-white text-froto-navy"><Link href="/platform"><ArrowLeft className="h-4 w-4 text-froto-teal" />Marketplace</Link></Button>
           </div>
         </div>
-      </header>
+      </div>
 
       <div className="mx-auto max-w-6xl space-y-6 px-4 pt-7">
         <Card id="create-opportunity" className="scroll-mt-6 rounded-[1.75rem] border-froto-blue/10 bg-white shadow-md shadow-froto-navy/5">
@@ -195,22 +176,37 @@ export default async function DashboardPage() {
           {metrics.map((metric) => { const Icon = metric.icon; return <Link key={metric.label} href={metric.href} aria-label={`View ${metric.label.toLowerCase()}`} className="group rounded-[1.4rem] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-froto-blue focus-visible:ring-offset-2"><Card className="h-full rounded-[1.4rem] border-froto-blue/10 bg-white shadow-md shadow-froto-navy/5 transition group-hover:-translate-y-0.5 group-hover:border-froto-blue/25 group-hover:shadow-lg"><CardContent className="pt-6"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-medium text-slate-500">{metric.label}</p><p className="mt-2 text-2xl font-semibold text-froto-navy">{metric.value}</p></div><span className={`flex h-10 w-10 items-center justify-center rounded-2xl ring-1 ${toneClasses[metric.tone]}`}><Icon className="h-4 w-4" /></span></div><p className="mt-3 text-xs text-slate-500">{metric.detail}</p><p className="mt-2 text-xs font-medium text-froto-blue opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">View details →</p></CardContent></Card></Link>; })}
         </section>
 
-        <DashboardSection title="My transport & storage needs" subtitle="Customer requirements" count={companySpotRequirements.length} icon={<RadioTower className="h-5 w-5" />} className="border-cyan-100"><CardContent className="space-y-3">
-            {companySpotRequirements.length === 0 ? <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 text-sm text-slate-500">No transport or storage requirements posted yet.</div> : companySpotRequirements.map((requirement) => {
-              const expired = Boolean(requirement.offersCloseAt && requirement.offersCloseAt.getTime() <= dashboardLoadedAt);
-              const state = requirement.status === "OPEN" && expired ? "OFFERS CLOSED" : requirement.status;
-              return <Link key={requirement.id} href={`/platform/spot-requirements/${requirement.id}`} className="block rounded-2xl border border-cyan-100 bg-cyan-50/25 p-4 transition-colors hover:bg-cyan-50/60"><div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><Badge className={requirement.requirementType === "TRANSPORT" ? "bg-froto-blue text-white" : "bg-froto-teal text-white"}>{requirement.requirementType === "TRANSPORT" ? "TRANSPORT NEEDED" : "STORAGE NEEDED"}</Badge><p className="font-semibold text-froto-navy">{requirement.title}</p><Badge className="border border-froto-blue/15 bg-white text-froto-blue">{requirement._count.offers} private offer{requirement._count.offers === 1 ? "" : "s"}</Badge></div><p className="mt-2 text-sm text-slate-500">{requirement.requirementType === "TRANSPORT" ? `${requirement.origin ?? "Origin"} → ${requirement.destination ?? "Destination"}` : requirement.location ?? "Storage location"}</p></div><div className="flex items-center gap-3"><Badge className={state === "OPEN" ? "bg-froto-green text-white" : "bg-froto-navy text-white"}>{state}</Badge><span className="text-sm font-semibold text-froto-blue">View offers →</span></div></div></Link>;
-            })}
-          </CardContent></DashboardSection>
+        <Card className="rounded-[1.75rem] border-cyan-100 bg-white shadow-md shadow-froto-navy/5">
+          <CardHeader>
+            <CardTitle className="text-lg text-froto-navy">My transport &amp; storage needs</CardTitle>
+            <p className="text-sm text-slate-500">Review customer requirements and private offers in My Business.</p>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-slate-500">All customer requirements</p>
+              <p className="mt-1 text-2xl font-semibold text-froto-navy">{allRequirementCount}</p>
+            </div>
+            <Button asChild variant="outline" className="border-froto-blue/15 text-froto-navy">
+              <Link href="/platform/activity#spot-requirements">View all requirements <ArrowRight className="h-4 w-4" /></Link>
+            </Button>
+          </CardContent>
+        </Card>
 
-        <DashboardSection title="My listings" subtitle="Capacity controls" count={companyListings.length} icon={<PackageCheck className="h-5 w-5" />} className="border-froto-blue/10"><CardContent className="space-y-3">
-            {companyListings.length === 0 ? <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 text-sm text-slate-500">No listings yet. Create capacity when you are ready to go to market.</div> : companyListings.map((listing) => {
-              const biddingExpired = Boolean(listing.biddingClosesAt && listing.biddingClosesAt.getTime() <= dashboardLoadedAt);
-              const displayStatus = listing.status === "ACTIVE" && biddingExpired ? "CLOSED" : listing.status;
-              const statusClass = displayStatus === "ACTIVE" ? "bg-froto-green text-white" : displayStatus === "PAUSED" ? "bg-amber-100 text-amber-800" : "bg-slate-200 text-slate-700";
-              return <div key={listing.id} className="flex flex-col gap-4 rounded-2xl border border-slate-200 bg-slate-50/60 p-4 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-froto-navy">{listing.title}</p><Badge className={statusClass}>{statusLabel(displayStatus)}</Badge><Badge className="border border-froto-blue/15 bg-blue-50 text-froto-blue hover:bg-blue-50">{listing._count.bids} bid{listing._count.bids === 1 ? "" : "s"}</Badge></div><p className="mt-1 text-sm text-slate-500">{listing.listingType === "Transport Lane" ? `${listing.origin ?? "Origin"} to ${listing.destination ?? "Destination"}` : listing.location ?? "Warehouse space"}</p><p className="mt-1 text-xs text-slate-500">{displayStatus === "PAUSED" ? "Hidden from the marketplace until reopened" : listing._count.bids === 0 ? "Editable until the first bid is placed" : "Editing locked after bidding started · cancellation still available until award"}</p></div><div className="flex gap-2"><Button asChild variant="outline" className="gap-2 border-froto-blue/15 bg-white text-froto-navy"><Link href={`/platform/listing/${listing.id}`}>View</Link></Button><Button asChild className="gap-2 bg-froto-navy hover:bg-[#0a356f]"><Link href={`/platform/listings/${listing.id}/edit`}><Pencil className="h-4 w-4" />Manage</Link></Button></div></div>;
-            })}
-          </CardContent></DashboardSection>
+        <Card className="rounded-[1.75rem] border-froto-blue/10 bg-white shadow-md shadow-froto-navy/5">
+          <CardHeader>
+            <CardTitle className="text-lg text-froto-navy">My listings</CardTitle>
+            <p className="text-sm text-slate-500">Capacity management and full history are in My Business.</p>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3">
+            <div>
+              <p className="text-xs font-medium text-slate-500">All listings</p>
+              <p className="mt-1 text-2xl font-semibold text-froto-navy">{allListingCount}</p>
+            </div>
+            <Button asChild variant="outline" className="border-froto-blue/15 text-froto-navy">
+              <Link href="/platform/activity?listingView=all#listings">View all listings <ArrowRight className="h-4 w-4" /></Link>
+            </Button>
+          </CardContent>
+        </Card>
 
         <section className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
           <DashboardSection title="My jobs" subtitle="Post-award work" count={jobs.length} icon={<BriefcaseBusiness className="h-5 w-5" />} className="border-froto-blue/10"><CardContent className="space-y-3">
@@ -234,13 +230,29 @@ export default async function DashboardPage() {
             </CardContent></DashboardSection>
         </section>
 
-        <DashboardSection title="Tender activity" subtitle="Structured sourcing" count={companyTenders.length} icon={<ClipboardList className="h-5 w-5" />} className="border-froto-green/10"><CardContent className="space-y-3">
-            {companyTenders.length === 0 ? <div className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 text-sm text-slate-500">No tenders created yet. Your company has submitted {responseCount} tender response{responseCount === 1 ? "" : "s"}.</div> : companyTenders.map((tender) => {
-              const state = tender.awardedResponseId ? "Awarded" : tender.responseClosesAt.getTime() <= dashboardLoadedAt ? "Closed" : "Open";
-              return <Link key={tender.id} href={`/platform/tenders/${tender.id}`} className="block rounded-2xl border border-froto-green/10 bg-emerald-50/30 p-4 transition-colors hover:bg-emerald-50/60"><div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between"><div><div className="flex flex-wrap items-center gap-2"><p className="font-semibold text-froto-navy">{tender.title}</p><Badge className={state === "Open" ? "bg-froto-green text-white" : "bg-froto-navy text-white"}>{state}</Badge></div><p className="mt-1 text-sm text-slate-500">{tender._count.responses} response{tender._count.responses === 1 ? "" : "s"}</p></div><span className="text-sm font-medium text-froto-teal">View tender</span></div></Link>;
-            })}
-            <Button asChild variant="outline" className="border-froto-green/15 text-froto-navy"><Link href="/platform#tenders">Open Tender marketplace</Link></Button>
-          </CardContent></DashboardSection>
+        <Card className="rounded-[1.75rem] border-froto-green/10 bg-white shadow-md shadow-froto-navy/5">
+          <CardHeader>
+            <CardTitle className="flex items-center gap-2 text-lg text-froto-navy"><ClipboardList className="h-5 w-5 text-froto-green" aria-hidden="true" />Tender activity</CardTitle>
+            <p className="text-sm text-slate-500">Full tender management and response history are in My Business.</p>
+          </CardHeader>
+          <CardContent className="grid gap-4 sm:grid-cols-2">
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+              <div>
+                <p className="text-xs font-medium text-slate-500">All tenders created</p>
+                <p className="mt-1 text-2xl font-semibold text-froto-navy">{allTenderCount}</p>
+              </div>
+              <Button asChild variant="outline"><Link href="/platform/activity#tenders">View all tenders <ArrowRight className="h-4 w-4" /></Link></Button>
+            </div>
+            <div className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
+              <div>
+                <p className="text-xs font-medium text-slate-500">All tender responses</p>
+                <p className="mt-1 text-2xl font-semibold text-froto-navy">{responseCount}</p>
+              </div>
+              <Button asChild variant="outline"><Link href="/platform/activity#awards">View all responses <ArrowRight className="h-4 w-4" /></Link></Button>
+            </div>
+            <Button asChild variant="outline" className="justify-self-start border-froto-green/15 text-froto-navy"><Link href="/platform#tenders">Open Tender marketplace</Link></Button>
+          </CardContent>
+        </Card>
       </div>
     </main>
   );
