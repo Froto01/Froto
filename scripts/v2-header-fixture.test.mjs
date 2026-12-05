@@ -308,3 +308,54 @@ for (const width of [375, 768, 1440]) {
     }
   });
 }
+
+
+// Render the actual checked-in job-volume component, using synthetic counts only.
+// No dashboard auth, Prisma access, live tenant data, or production route.
+const volumeSource = await readFile("components/dashboard-job-volume.tsx", "utf8");
+for (const [width, unfinished, completed, slug] of [
+  [375, 120, 30, "mobile"], [768, 120, 30, "tablet"], [1440, 120, 30, "desktop"],
+  [375, 0, 0, "empty"], [375, -1, 30, "unavailable"],
+]) {
+  test("dashboard job-volume chart " + slug, async () => {
+    const markup = await renderDirections(volumeSource, { unfinished, completed });
+    const html = '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><style>' + css + '</style></head><body>' + markup + '</body></html>';
+    const browser = await chromium.launch({ headless: true });
+    try {
+      const page = await browser.newPage({ viewport: { width, height: 800 } });
+      const unexpected = [];
+      await page.route("**/*", async (route) => {
+        const url = route.request().url();
+        if (url === origin + "/") return route.fulfill({ contentType: "text/html", body: html });
+        unexpected.push(url);
+        return route.abort();
+      });
+      await page.goto(origin + "/", { waitUntil: "load" });
+      const figure = page.getByRole("figure", { name: "Job volume by status" });
+      assert.equal(await figure.count(), 1);
+      assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true);
+      assert.ok((await figure.innerText()).includes("not a completion rate, action count or payment measure"));
+      const bars = figure.locator("[data-job-volume-bar]");
+      if (unfinished < 0) {
+        assert.equal(await bars.count(), 0);
+        assert.equal(await figure.getByText("Job counts unavailable.").count(), 1);
+      } else {
+        const rows = figure.getByRole("listitem");
+        assert.equal(await rows.count(), 2);
+        assert.match(await rows.nth(0).innerText(), new RegExp("Unfinished\\s+" + unfinished + "$"));
+        assert.match(await rows.nth(1).innerText(), new RegExp("Completed\\s+" + completed + "$"));
+        const ratios = await bars.evaluateAll((elements) => elements.map((el) => {
+          const track = el.parentElement.getBoundingClientRect().width;
+          return el.getBoundingClientRect().width / track;
+        }));
+        assert.ok(Math.abs(ratios[0] - (unfinished ? 1 : 0)) < 0.01);
+        assert.ok(Math.abs(ratios[1] - (unfinished ? completed / unfinished : 0)) < 0.01);
+        if (unfinished === 0) assert.equal(await figure.getByText("No matching business jobs yet.").count(), 1);
+      }
+      assert.deepEqual(unexpected, []);
+      await figure.screenshot({ path: out + "/dashboard-job-volume-" + slug + ".png" });
+    } finally {
+      await browser.close();
+    }
+  });
+}
