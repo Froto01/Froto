@@ -27,15 +27,15 @@ export async function POST(
   });
   if (!user) return NextResponse.json({ error: "Complete your Froto account setup first." }, { status: 409 });
 
-  let body: { action?: unknown };
+  let body: { action?: unknown } | null;
   try {
-    body = (await request.json()) as { action?: unknown };
+    body = (await request.json()) as { action?: unknown } | null;
   } catch {
     return NextResponse.json({ error: "Invalid status request." }, { status: 400 });
   }
 
-  const action = typeof body.action === "string" ? body.action.toUpperCase() as Action : null;
-  if (!action || !transitions[action]) {
+  const action = typeof body?.action === "string" ? body.action.toUpperCase() as Action : null;
+  if (!action || !Object.hasOwn(transitions, action)) {
     return NextResponse.json({ error: "Choose a valid guest job action." }, { status: 400 });
   }
 
@@ -53,15 +53,6 @@ export async function POST(
       return { ok: false as const, status: 409, error: "This guest job has not been awarded yet." };
     }
 
-    const transition = transitions[action];
-    if (auction.status !== transition.from) {
-      return {
-        ok: false as const,
-        status: 409,
-        error: `This action is not available while the guest job is ${auction.status.toLowerCase().replaceAll("_", " ")}.`,
-      };
-    }
-
     const isGuestOwner = auction.createdByUserId === user.id;
     const isWinningProvider = user.companies.some(
       (membership) => membership.companyId === auction.awardedBid?.bidderCompanyId
@@ -73,6 +64,16 @@ export async function POST(
       }
     } else if (!isWinningProvider) {
       return { ok: false as const, status: 403, error: "Only the winning company can update this job." };
+    }
+
+    // Do not disclose the current milestone to callers denied this action.
+    const transition = transitions[action];
+    if (auction.status !== transition.from) {
+      return {
+        ok: false as const,
+        status: 409,
+        error: `This action is not available while the guest job is ${auction.status.toLowerCase().replaceAll("_", " ")}.`,
+      };
     }
 
     const now = new Date();
