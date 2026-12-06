@@ -289,6 +289,11 @@ export async function PATCH(
 
   try {
     return await prisma.$transaction(async (tx) => {
+      // Use the same parent-row lock as the independent bid integrity draft.
+      // Scope the lock to this company so nonowners cannot lock another tenant's listing.
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Listing" WHERE "id" = ${id} AND "companyId" = ${membership.companyId} FOR UPDATE
+      `;
       const existing = await tx.listing.findUnique({
         where: { id },
         include: { _count: { select: { bids: true } } },
@@ -300,6 +305,10 @@ export async function PATCH(
     
       if (existing.companyId !== membership.companyId) {
         return NextResponse.json({ error: "Only the listing company can edit this listing." }, { status: 403 });
+      }
+
+      if (locked.length !== 1) {
+        return NextResponse.json({ error: "Listing changed. Refresh and try again." }, { status: 409 });
       }
     
       if (
