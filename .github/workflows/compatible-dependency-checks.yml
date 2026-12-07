@@ -62,3 +62,74 @@ jobs:
             ${{ runner.temp }}/final-audit.json
             ${{ runner.temp }}/runtime-audit.json
           retention-days: 7
+
+  cross-spawn-candidate:
+    if: github.ref_name == 'security/dependency-compatible-audit-20261124' || github.head_ref == 'security/dependency-compatible-audit-20261124'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha || github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Resolve narrow compatible candidate (runner only)
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(git hash-object package-lock.json)" = "da2316fcad06c91b30b9c94a46dbd6a4ea9a487d"
+          cp package-lock.json "$RUNNER_TEMP/original-lock.json"
+          npm update cross-spawn --package-lock-only --ignore-scripts --no-audit --no-fund
+          git diff --exit-code -- package.json
+          node <<'NODE'
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const old=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/original-lock.json'));
+          const candidate=JSON.parse(fs.readFileSync('package-lock.json'));
+          const key='node_modules/cross-spawn';
+          assert.equal(old.packages[key].version,'7.0.6');
+          assert.equal(candidate.packages[key].version,'7.1.0');
+          const entry=candidate.packages[key];
+          assert.match(entry.resolved,/^https:\/\/registry\.npmjs\.org\/cross-spawn\//);
+          assert.match(entry.integrity,/^sha512-/);
+          // Refuse unrelated dependency drift; do not hand-edit or promote the lock here.
+          const compare=structuredClone(candidate);
+          compare.packages[key]=old.packages[key];
+          assert.deepEqual(compare,old);
+          console.log('CANDIDATE_ENTRY '+JSON.stringify(entry));
+          NODE
+          git hash-object package-lock.json | sed 's/^/CANDIDATE_LOCK=/'
+          git diff -- package-lock.json
+      - run: npm ci
+      - run: npm test
+      - run: npx tsc --noEmit
+      - name: Audit candidate (same critical/high threshold)
+        shell: bash
+        run: |
+          set -euo pipefail
+          npm audit --json > "$RUNNER_TEMP/candidate-full.json" || true
+          npm audit --omit=dev --json > "$RUNNER_TEMP/candidate-runtime.json" || true
+          node <<'NODE'
+          const fs=require('node:fs');
+          let failed=false;
+          for(const label of ['full','runtime']){
+            const a=JSON.parse(fs.readFileSync(process.env.RUNNER_TEMP+'/candidate-'+label+'.json'));
+            if(!a.metadata?.vulnerabilities) throw Error(label+' audit unavailable');
+            console.log('CANDIDATE_AUDIT_'+label.toUpperCase()+' '+JSON.stringify(a.metadata.vulnerabilities));
+            for(const [name,v] of Object.entries(a.vulnerabilities||{})) console.log('CANDIDATE_ADVISORY_'+label.toUpperCase()+' '+JSON.stringify({name,severity:v.severity,range:v.range,fixAvailable:v.fixAvailable}));
+            failed ||= a.metadata.vulnerabilities.critical>0 || a.metadata.vulnerabilities.high>3 || Boolean(a.vulnerabilities?.['cross-spawn']);
+          }
+          if(failed) throw Error('Candidate audit gate failed');
+          NODE
+          git hash-object package-lock.json | sed 's/^/TESTED_CANDIDATE_LOCK=/'
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: cross-spawn-candidate-evidence
+          path: |
+            package-lock.json
+            ${{ runner.temp }}/candidate-full.json
+            ${{ runner.temp }}/candidate-runtime.json
+          retention-days: 7
