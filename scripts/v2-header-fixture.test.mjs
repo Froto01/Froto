@@ -324,9 +324,15 @@ for (const [width, unfinished, completed, slug] of [
     try {
       const page = await browser.newPage({ viewport: { width, height: 800 } });
       const unexpected = [];
+      const views = ["unfinished", "completed"];
+      const destinations = new Set(views.map(view => origin + "/platform/activity?jobView=" + view));
       await page.route("**/*", async (route) => {
         const url = route.request().url();
         if (url === origin + "/") return route.fulfill({ contentType: "text/html", body: html });
+        // An inert destination only, never the real My Business route.
+        if (destinations.has(url.split("#")[0]) && route.request().isNavigationRequest()) return route.fulfill({
+          contentType: "text/html", body: '<!doctype html><title>Fixture job history</title><main id="transactions">Fixture job history</main>',
+        });
         unexpected.push(url);
         return route.abort();
       });
@@ -338,6 +344,7 @@ for (const [width, unfinished, completed, slug] of [
       const bars = figure.locator("[data-job-volume-bar]");
       if (unfinished < 0) {
         assert.equal(await bars.count(), 0);
+        assert.equal(await figure.getByRole("link").count(), 0);
         assert.equal(await figure.getByText("Job counts unavailable.").count(), 1);
       } else {
         const rows = figure.getByRole("listitem");
@@ -352,8 +359,29 @@ for (const [width, unfinished, completed, slug] of [
         assert.ok(Math.abs(ratios[1] - (unfinished ? completed / unfinished : 0)) < 0.01);
         if (unfinished === 0) assert.equal(await figure.getByText("No matching business jobs yet.").count(), 1);
       }
-      assert.deepEqual(unexpected, []);
       await figure.screenshot({ path: out + "/dashboard-job-volume-" + slug + ".png" });
+      if (unfinished >= 0) {
+        const counts = [unfinished, completed];
+        assert.equal(await figure.getByRole("link").count(), 2);
+        for (const [index, view] of views.entries()) {
+          const link = figure.getByRole("link", { name: "View " + view + " jobs (" + counts[index].toLocaleString("en-AU") + ")", exact: true });
+          assert.equal(await link.getAttribute("href"), "/platform/activity?jobView=" + view + "#transactions");
+          await page.keyboard.press("Tab");
+          assert.ok(await link.evaluate(el => el === document.activeElement && el.matches(":focus-visible")), "Graph drill-down keyboard order");
+          assert.ok(await link.evaluate(el => {
+            const style = getComputedStyle(el);
+            return parseFloat(style.outlineWidth) >= 2 && style.outlineStyle !== "none";
+          }), "Visible graph drill-down focus outline");
+        }
+        // Keyboard navigation to both exact filters. Destination markup is inert.
+        await Promise.all([page.waitForURL(origin + "/platform/activity?jobView=completed#transactions"), page.keyboard.press("Enter")]);
+        assert.equal(await page.title(), "Fixture job history");
+        await page.goto(origin + "/", { waitUntil: "load" });
+        await page.keyboard.press("Tab");
+        await Promise.all([page.waitForURL(origin + "/platform/activity?jobView=unfinished#transactions"), page.keyboard.press("Enter")]);
+        assert.equal(await page.title(), "Fixture job history");
+      }
+      assert.deepEqual(unexpected, []);
     } finally {
       await browser.close();
     }

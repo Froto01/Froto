@@ -1,10 +1,12 @@
-/** Display-only current Job counts; never financial or action-required measures. */
+import Link from "next/link";
+
+/** Current Job counts and matching history links; never financial or action-required measures. */
 export default function DashboardJobVolume({ unfinished, completed }: { unfinished: number; completed: number }) {
   const valid = [unfinished, completed].every((value) => Number.isSafeInteger(value) && value >= 0);
   const max = valid ? Math.max(unfinished, completed, 1) : 1;
   const rows = [
-    { label: "Unfinished", value: unfinished, color: "bg-froto-blue" },
-    { label: "Completed", value: completed, color: "bg-froto-green" },
+    { label: "Unfinished", value: unfinished, color: "bg-froto-blue", href: "/platform/activity?jobView=unfinished#transactions" },
+    { label: "Completed", value: completed, color: "bg-froto-green", href: "/platform/activity?jobView=completed#transactions" },
   ];
 
   return (
@@ -16,10 +18,10 @@ export default function DashboardJobVolume({ unfinished, completed }: { unfinish
           <ul className="mt-5 space-y-4">
             {rows.map((row) => (
               <li key={row.label} className="space-y-2">
-                <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
-                  <span className="text-sm font-medium text-froto-navy">{row.label}</span>
+                <Link href={row.href} aria-label={`View ${row.label.toLowerCase()} jobs (${row.value.toLocaleString("en-AU")})`} className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1 rounded-sm focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-froto-blue">
+                  <span className="text-sm font-medium text-froto-blue underline underline-offset-2">{row.label}</span>
                   <span className="text-lg font-semibold tabular-nums text-froto-navy">{row.value.toLocaleString("en-AU")}</span>
-                </div>
+                </Link>
                 <div aria-hidden="true" className="h-3 overflow-hidden rounded-full bg-slate-100">
                   <div data-job-volume-bar="" className={`h-full rounded-full ${row.color}`} style={{ width: `${row.value / max * 100}%` }} />
                 </div>
