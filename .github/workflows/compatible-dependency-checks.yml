@@ -90,7 +90,7 @@ jobs:
           const candidate=JSON.parse(fs.readFileSync('package-lock.json'));
           const key='node_modules/cross-spawn';
           assert.equal(old.packages[key].version,'7.0.6');
-          assert.equal(candidate.packages[key].version,'7.1.0');
+          assert.equal(candidate.packages[key].version,'7.1.2'); // Registry-selected compatible release; also fixes GHSA-w3gc-668g-rf8f.
           const entry=candidate.packages[key];
           assert.match(entry.resolved,/^https:\/\/registry\.npmjs\.org\/cross-spawn\//);
           assert.match(entry.integrity,/^sha512-/);
