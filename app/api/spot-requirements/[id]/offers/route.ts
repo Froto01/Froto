@@ -141,15 +141,20 @@ export async function PATCH(request: Request, { params }: { params: Promise<{ id
   if (!parsed) return NextResponse.json({ error: "Provide a valid positive offer amount with no more than two decimal places and within the supported maximum." }, { status: 400 });
   const { amount, serviceDescription, leadTime, notes } = parsed;
 
-  // Award also uses Serializable and writes this requirement and its offers.
-  // Re-read both rows inside the same isolation boundary: a preflight check
-  // alone lets a revision overwrite an award's settled offer amount.
+  // Use the same parent-row lock as POST, before reading or changing an offer.
+  // Award writes this parent row; Serializable remains a second conflict guard.
   const offer = await prisma.$transaction(async (tx) => {
+    const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "SpotRequirement" WHERE "id" = ${requirement.id} FOR UPDATE
+    `;
+    if (lockedRows.length !== 1) return null;
+
     const currentRequirement = await tx.spotRequirement.findUnique({
       where: { id: requirement.id },
-      select: { status: true, awardedOfferId: true, offersCloseAt: true },
+      select: { companyId: true, status: true, awardedOfferId: true, offersCloseAt: true },
     });
-    if (!currentRequirement || currentRequirement.status !== "OPEN" || currentRequirement.awardedOfferId ||
+    if (!currentRequirement || currentRequirement.companyId === membership.companyId ||
+      currentRequirement.status !== "OPEN" || currentRequirement.awardedOfferId ||
       (currentRequirement.offersCloseAt && currentRequirement.offersCloseAt.getTime() <= Date.now())) return null;
 
     const currentOffer = await tx.spotOffer.findUnique({
