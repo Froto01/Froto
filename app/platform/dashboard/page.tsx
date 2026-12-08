@@ -4,7 +4,7 @@ import Link from "next/link";
 import { auth } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { prisma } from "@/lib/prisma";
-import { buildDashboardJobCountFilters, buildOpenBidListingCountFilter } from "@/lib/dashboard-job-count-filters";
+import { buildCompletionRequestFilter, buildDashboardJobCountFilters, buildOpenBidListingCountFilter } from "@/lib/dashboard-job-count-filters";
 
 import {
   ArrowLeft,
@@ -61,6 +61,7 @@ export default async function DashboardPage() {
   if (!membership) redirect("/company/new");
   const company = membership.company;
   const jobCountFilters = buildDashboardJobCountFilters(company.id);
+  const completionRequestFilter = buildCompletionRequestFilter(company.id, membership.role);
   const openBidListingFilter = buildOpenBidListingCountFilter(company.id, new Date());
 
   const [
@@ -70,6 +71,7 @@ export default async function DashboardPage() {
     unfinishedJobCount,
     providerJobCount,
     completedJobCount,
+    completionRequestCount,
     jobs,
     recentJobEvents,
     allTenderCount,
@@ -83,6 +85,7 @@ export default async function DashboardPage() {
     prisma.job.count({ where: jobCountFilters.unfinished }),
     prisma.job.count({ where: jobCountFilters.providerJobs }),
     prisma.job.count({ where: jobCountFilters.completed }),
+    completionRequestFilter ? prisma.job.count({ where: completionRequestFilter }) : Promise.resolve(null),
     prisma.job.findMany({
       where: { OR: [{ buyerCompanyId: company.id }, { providerCompanyId: company.id }] },
       orderBy: { updatedAt: "desc" },
@@ -176,6 +179,17 @@ export default async function DashboardPage() {
         <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           {metrics.map((metric) => { const Icon = metric.icon; return <Link key={metric.label} href={metric.href} aria-label={`View ${metric.label.toLowerCase()}`} className="group rounded-[1.4rem] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-froto-blue focus-visible:ring-offset-2"><Card className="h-full rounded-[1.4rem] border-froto-blue/10 bg-white shadow-md shadow-froto-navy/5 transition group-hover:-translate-y-0.5 group-hover:border-froto-blue/25 group-hover:shadow-lg"><CardContent className="pt-6"><div className="flex items-start justify-between gap-3"><div><p className="text-xs font-medium text-slate-500">{metric.label}</p><p className="mt-2 text-2xl font-semibold text-froto-navy">{metric.value}</p></div><span className={`flex h-10 w-10 items-center justify-center rounded-2xl ring-1 ${toneClasses[metric.tone]}`}><Icon className="h-4 w-4" /></span></div><p className="mt-3 text-xs text-slate-500">{metric.detail}</p><p className="mt-2 text-xs font-medium text-froto-blue opacity-0 transition group-hover:opacity-100 group-focus-visible:opacity-100">View details →</p></CardContent></Card></Link>; })}
         </section>
+
+        {completionRequestCount !== null ? <Card className="rounded-[1.75rem] border-froto-teal/20 bg-white shadow-md shadow-froto-navy/5">
+          <CardHeader>
+            <CardTitle className="text-lg text-froto-navy">Completion requests</CardTitle>
+            <p className="text-sm text-slate-500">Buyer-submitted completion details awaiting your supplier-side confirmation. Guest auctions are not included.</p>
+          </CardHeader>
+          <CardContent className="flex flex-wrap items-center justify-between gap-3">
+            <div><p className="text-xs font-medium text-slate-500">Awaiting your confirmation</p><p className="mt-1 text-2xl font-semibold text-froto-navy">{completionRequestCount}</p></div>
+            <Button asChild variant="outline"><Link href="/platform/activity?jobView=completion#transactions">View completion requests <ArrowRight className="h-4 w-4" /></Link></Button>
+          </CardContent>
+        </Card> : null}
 
         <DashboardJobVolume unfinished={unfinishedJobCount} completed={completedJobCount} />
 

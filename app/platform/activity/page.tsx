@@ -19,7 +19,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { prisma } from "@/lib/prisma";
-import { buildDashboardJobCountFilters, buildOpenBidListingCountFilter } from "@/lib/dashboard-job-count-filters";
+import { buildCompletionRequestFilter, buildDashboardJobCountFilters, buildOpenBidListingCountFilter } from "@/lib/dashboard-job-count-filters";
 import { companyListingView, listingPage } from "@/lib/my-business-listings";
 
 function formatAUD(value: number) {
@@ -218,9 +218,10 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     completedGuestAuctions.reduce((sum, auction) => sum + Number(auction.awardedBid?.amount ?? 0), 0);
 
   // Reuse the Dashboard predicates; the URL selects a view, never a tenant.
-  const jobView = requestedJobView === "unfinished" || requestedJobView === "provider" || requestedJobView === "completed" ? requestedJobView : "history";
+  const completionRequestFilter = buildCompletionRequestFilter(company.id, membership.role);
+  const jobView = requestedJobView === "completion" && completionRequestFilter ? "completion" : requestedJobView === "unfinished" || requestedJobView === "provider" || requestedJobView === "completed" ? requestedJobView : "history";
   const jobFilters = buildDashboardJobCountFilters(company.id);
-  const selectedJobFilter = jobView === "unfinished" ? jobFilters.unfinished : jobView === "provider" ? jobFilters.providerJobs : jobView === "completed" ? jobFilters.completed : null;
+  const selectedJobFilter = jobView === "completion" ? completionRequestFilter : jobView === "unfinished" ? jobFilters.unfinished : jobView === "provider" ? jobFilters.providerJobs : jobView === "completed" ? jobFilters.completed : null;
   const filteredJobCount = selectedJobFilter ? await prisma.job.count({ where: selectedJobFilter }) : 0;
   const jobPagination = listingPage(jobPageParam, filteredJobCount);
   const filteredJobs = selectedJobFilter ? await prisma.job.findMany({
@@ -379,8 +380,9 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
           <CardHeader><div className="flex items-center justify-between gap-3"><div><p className="text-xs font-semibold uppercase tracking-[0.16em] text-froto-green">Commercial record</p><CardTitle className="mt-1 text-xl text-froto-navy">Transaction History</CardTitle></div><BriefcaseBusiness className="h-5 w-5 text-froto-green" /></div></CardHeader>
           <CardContent className="space-y-3">
             <nav aria-label="Filter job records" className="flex flex-wrap gap-3 text-sm">
-              {([{ view: "history", label: "Recent transaction history" }, { view: "unfinished", label: "Unfinished jobs" }, { view: "provider", label: "Provider jobs" }, { view: "completed", label: "Completed jobs" }] as const).map(({ view, label }) => <Link key={view} href={`/platform/activity?jobView=${view}&bidPage=${bidPagination.page}&spotOfferPage=${spotOfferPagination.page}&openBidListingPage=${openBidListingPagination.page}&listingView=${listingFilter.view}&responsePage=${responsePagination.page}&listingPage=${listingPagination.page}&tenderPage=${tenderPagination.page}&requirementPage=${requirementPagination.page}#transactions`} aria-current={jobView === view ? "page" : undefined} className="text-froto-blue underline">{label}</Link>)}
+              {([{ view: "history", label: "Recent transaction history" }, { view: "unfinished", label: "Unfinished jobs" }, { view: "provider", label: "Provider jobs" }, { view: "completed", label: "Completed jobs" }, ...(completionRequestFilter ? [{ view: "completion", label: "Completion requests" } as const] : [])] as const).map(({ view, label }) => <Link key={view} href={`/platform/activity?jobView=${view}&bidPage=${bidPagination.page}&spotOfferPage=${spotOfferPagination.page}&openBidListingPage=${openBidListingPagination.page}&listingView=${listingFilter.view}&responsePage=${responsePagination.page}&listingPage=${listingPagination.page}&tenderPage=${tenderPagination.page}&requirementPage=${requirementPagination.page}#transactions`} aria-current={jobView === view ? "page" : undefined} className="text-froto-blue underline">{label}</Link>)}
             </nav>
+            {requestedJobView === "completion" && !completionRequestFilter ? <p className="text-sm text-slate-600">The completion request view is not available for your current company role. Showing recent history instead.</p> : null}
             {jobView !== "history" ? <>
               <p role="status" className="text-sm text-slate-600">Showing {jobPagination.start}–{jobPagination.end} of {filteredJobCount} matching jobs. Page {jobPagination.page} of {jobPagination.pageCount}. Guest auctions are excluded. Records can change between requests.</p>
               {filteredJobs.length === 0 ? <p className="text-sm text-slate-600">No matching jobs.</p> : filteredJobs.map((job) => <Link key={job.id} href={`/platform/jobs/${job.id}`} className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-slate-200 p-4 text-froto-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-froto-blue"><span className="min-w-0 break-words">{job.listing?.title ?? job.tender?.title ?? job.spotRequirement?.title ?? "Froto transaction"}</span><span className="flex flex-wrap gap-2"><Badge>{job.buyerCompanyId === company.id && job.providerCompanyId === company.id ? "Buyer and provider" : job.providerCompanyId === company.id ? "Provider" : "Buyer"}</Badge><Badge>{prettyStatus(job.status)}</Badge></span></Link>)}

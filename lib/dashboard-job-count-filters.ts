@@ -39,3 +39,22 @@ export function buildOpenBidListingCountFilter(companyId: string, asOf: Date) {
     bids: { some: { bidderCompanyId: companyId } },
   };
 }
+
+/**
+ * Read-only reporting projection of the existing DELIVERED -> COMPLETED job
+ * action. The status endpoint remains authoritative; this is not authorization.
+ * The detail page treats a dual-sided company as buyer, and cannot display a
+ * job with no transaction source, so neither is advertised as actionable here.
+ */
+export function buildCompletionRequestFilter(companyId: string, membershipRole: string) {
+  if (typeof companyId !== "string" || !companyId.trim()) {
+    throw new TypeError("A company ID is required");
+  }
+  if (!["OWNER", "ADMIN", "MANAGER", "DISPATCHER", "WAREHOUSE"].includes(membershipRole)) return null;
+  return {
+    providerCompanyId: companyId,
+    buyerCompanyId: { not: companyId },
+    status: "DELIVERED",
+    OR: [{ listingId: { not: null } }, { tenderId: { not: null } }, { spotRequirementId: { not: null } }],
+  };
+}
