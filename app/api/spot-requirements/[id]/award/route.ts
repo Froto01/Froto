@@ -23,17 +23,26 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   if (!membership) return NextResponse.json({ error: "Create or join a company before awarding." }, { status: 409 });
   if (!AWARD_ROLES.has(membership.role)) return NextResponse.json({ error: "Your company role cannot award spot requirements." }, { status: 403 });
 
-  let body: { offerId?: unknown; closeEarly?: unknown };
-  try { body = (await request.json()) as { offerId?: unknown; closeEarly?: unknown }; }
+  let payload: unknown;
+  try { payload = await request.json(); }
   catch { return NextResponse.json({ error: "Invalid award request." }, { status: 400 }); }
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return NextResponse.json({ error: "Invalid award request." }, { status: 400 });
+  }
+  const body = payload as { offerId?: unknown; closeEarly?: unknown };
   const offerId = typeof body.offerId === "string" ? body.offerId.trim() : "";
   const closeEarly = body.closeEarly === true;
   if (!offerId) return NextResponse.json({ error: "Choose an offer to award." }, { status: 400 });
 
   const result = await prisma.$transaction(async (tx): Promise<AwardResult> => {
+    // Match the parent-first ordering of offer submission and revision.
+    const lockedRows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "SpotRequirement" WHERE "id" = ${id} AND "companyId" = ${membership.companyId} FOR UPDATE
+    `;
     const requirement = await tx.spotRequirement.findUnique({ where: { id }, select: { id: true, companyId: true, title: true, status: true, offersCloseAt: true, awardedOfferId: true } });
     if (!requirement) return { ok: false, status: 404, error: "Spot requirement not found." };
     if (requirement.companyId !== membership.companyId) return { ok: false, status: 403, error: "Only the company that posted this requirement can award it." };
+    if (lockedRows.length !== 1) return { ok: false, status: 409, error: "This spot requirement changed while you were awarding it. Refresh and try again." };
     if (requirement.awardedOfferId || requirement.status === "AWARDED") return { ok: false, status: 409, error: "This spot requirement has already been awarded." };
     if (requirement.status !== "OPEN") return { ok: false, status: 409, error: "This spot requirement is not open for award." };
 
@@ -48,7 +57,7 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
     const offeredCompanies = await tx.spotOffer.findMany({ where: { spotRequirementId: requirement.id }, select: { companyId: true }, distinct: ["companyId"] });
     const awardedAt = new Date();
 
-    const claimedAward = await tx.spotRequirement.updateMany({ where: { id: requirement.id, status: "OPEN", awardedOfferId: null }, data: { awardedOfferId: offer.id, awardedAt, offersCloseAt: stillOpen ? awardedAt : requirement.offersCloseAt, status: "AWARDED" } });
+    const claimedAward = await tx.spotRequirement.updateMany({ where: { id: requirement.id, companyId: membership.companyId, status: "OPEN", awardedOfferId: null }, data: { awardedOfferId: offer.id, awardedAt, offersCloseAt: stillOpen ? awardedAt : requirement.offersCloseAt, status: "AWARDED" } });
     if (claimedAward.count !== 1) return { ok: false, status: 409, error: "This spot requirement changed while you were awarding it. Refresh and try again." };
     await tx.spotOffer.updateMany({ where: { spotRequirementId: requirement.id }, data: { status: "NOT_SELECTED" } });
     await tx.spotOffer.update({ where: { id: offer.id }, data: { status: "AWARDED" } });
