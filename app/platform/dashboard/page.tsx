@@ -13,7 +13,6 @@ import {
   Bell,
   BriefcaseBusiness,
   CheckCircle2,
-  ChevronDown,
   ClipboardList,
   PackageCheck,
   Plus,
@@ -24,14 +23,6 @@ import {
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-
-function formatAUD(value: number) {
-  return new Intl.NumberFormat("en-AU", {
-    style: "currency",
-    currency: "AUD",
-    maximumFractionDigits: 0,
-  }).format(value);
-}
 
 function formatDateTime(value: Date) {
   return new Intl.DateTimeFormat("en-AU", {
@@ -72,7 +63,7 @@ export default async function DashboardPage() {
     providerJobCount,
     completedJobCount,
     completionRequestCount,
-    jobs,
+    allJobCount,
     recentJobEvents,
     allTenderCount,
     responseCount,
@@ -86,18 +77,7 @@ export default async function DashboardPage() {
     prisma.job.count({ where: jobCountFilters.providerJobs }),
     prisma.job.count({ where: jobCountFilters.completed }),
     completionRequestFilter ? prisma.job.count({ where: completionRequestFilter }) : Promise.resolve(null),
-    prisma.job.findMany({
-      where: { OR: [{ buyerCompanyId: company.id }, { providerCompanyId: company.id }] },
-      orderBy: { updatedAt: "desc" },
-      include: {
-        listing: { select: { title: true } },
-        tender: { select: { title: true } },
-        spotRequirement: { select: { title: true } },
-        buyerCompany: { select: { name: true } },
-        providerCompany: { select: { name: true } },
-      },
-      take: 8,
-    }),
+    prisma.job.count({ where: jobCountFilters.all }),
     prisma.jobEvent.findMany({
       where: { job: { OR: [{ buyerCompanyId: company.id }, { providerCompanyId: company.id }] } },
       orderBy: { createdAt: "desc" },
@@ -226,18 +206,16 @@ export default async function DashboardPage() {
         </Card>
 
         <section className="grid gap-6 lg:grid-cols-[1.15fr_0.85fr]">
-          <DashboardSection title="My jobs" subtitle="Post-award work" count={jobs.length} icon={<BriefcaseBusiness className="h-5 w-5" />} className="border-froto-blue/10"><CardContent className="space-y-3">
-              {jobs.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 text-sm text-slate-500">No post-award jobs yet. New awards will appear here automatically.</p> : jobs.map((job) => {
-                const counterpartyRole = job.buyerCompanyId === company.id ? "Provider" : "Buyer";
-                const counterparty = job.buyerCompanyId === company.id ? job.providerCompany.name : job.buyerCompany.name;
-                const title = job.listing?.title ?? job.tender?.title ?? job.spotRequirement?.title ?? "Froto job";
-                const source = job.tender ? "Tender" : job.spotRequirement ? "Spot requirement" : "Marketplace";
-                return <details key={job.id} className="group/job rounded-2xl border border-slate-200 bg-slate-50/60">
-                  <summary className="flex cursor-pointer list-none items-center gap-3 rounded-2xl p-4 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-froto-blue [&::-webkit-details-marker]:hidden"><span className="min-w-0 flex-1 font-semibold text-froto-navy">{title}</span><Badge className="shrink-0 bg-froto-navy text-white">{statusLabel(job.status)}</Badge><ChevronDown aria-hidden="true" className="h-4 w-4 shrink-0 text-slate-500 transition-transform group-open/job:rotate-180" /></summary>
-                  <div className="space-y-3 border-t border-slate-200 px-4 pb-4 pt-3"><Badge className="border border-slate-200 bg-white text-slate-600">{source}</Badge><p className="text-sm text-slate-500">{counterpartyRole} · {counterparty}</p><div className="flex items-center justify-between text-sm"><span className="text-slate-500">Agreed value</span><span className="font-semibold text-froto-blue">{formatAUD(Number(job.amount))}</span></div><Button asChild variant="outline" className="w-full"><Link href={`/platform/jobs/${job.id}`}>Open job <ArrowRight className="h-4 w-4" /></Link></Button></div>
-                </details>;
-              })}
-            </CardContent></DashboardSection>
+          <Card className="rounded-[1.75rem] border-froto-blue/10 bg-white shadow-md shadow-froto-navy/5">
+            <CardHeader>
+              <CardTitle className="text-lg text-froto-navy">My jobs</CardTitle>
+              <p className="text-sm text-slate-500">Full job history and details are in My Business. Guest auctions remain in recent transaction history.</p>
+            </CardHeader>
+            <CardContent className="flex flex-wrap items-center justify-between gap-3">
+              <div><p className="text-xs font-medium text-slate-500">All company jobs</p><p className="mt-1 text-2xl font-semibold text-froto-navy">{allJobCount}</p></div>
+              <Button asChild variant="outline"><Link href="/platform/activity?jobView=all#transactions">View all company jobs <ArrowRight className="h-4 w-4" /></Link></Button>
+            </CardContent>
+          </Card>
 
           <DashboardSection title="Recent job activity" subtitle="Audit trail" count={recentJobEvents.length} icon={<Bell className="h-5 w-5" />} className="border-froto-teal/10"><CardContent className="space-y-3">
               {recentJobEvents.length === 0 ? <p className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4 text-sm text-slate-500">Job events will appear here after your next award.</p> : recentJobEvents.map((event) => {

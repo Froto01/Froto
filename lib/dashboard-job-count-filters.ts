@@ -11,6 +11,8 @@ export function buildDashboardJobCountFilters(companyId: string) {
     OR: [{ buyerCompanyId: companyId }, { providerCompanyId: companyId }],
   };
   return {
+    // All company jobs, including cancelled and unknown states; not an action count.
+    all: involved,
     // Unknown statuses may require additional policy review before being called actionable.
     unfinished: { ...involved, status: { notIn: ["COMPLETED", "CANCELLED"] } },
     // Provider-side only: the buyer is not the supplier who won an award.
