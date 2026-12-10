@@ -48,26 +48,34 @@ export async function POST(
     return NextResponse.json({ error: "Your company role cannot award tenders." }, { status: 403 });
   }
 
-  let body: { responseId?: string };
+  let payload: unknown;
   try {
-    body = (await request.json()) as { responseId?: string };
+    payload = await request.json();
   } catch {
     return NextResponse.json({ error: "Invalid award request." }, { status: 400 });
   }
-
-  if (!body.responseId) {
+  if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+    return NextResponse.json({ error: "Invalid award request." }, { status: 400 });
+  }
+  const { responseId } = payload as { responseId?: unknown };
+  if (typeof responseId !== "string" || !responseId.trim()) {
     return NextResponse.json({ error: "Choose a tender response to award." }, { status: 400 });
   }
 
   try {
     const result = await prisma.$transaction(
       async (tx): Promise<AwardResult> => {
+        // Use the same parent-first lock as response submission. Scope the lock
+        // to the existing owner company; foreign requests must not lock its row.
+        const locked = await tx.$queryRaw<Array<{ id: string }>>`
+          SELECT "id" FROM "Tender" WHERE "id" = ${id} AND "companyId" = ${membership.companyId} FOR UPDATE
+        `;
         const tender = await tx.tender.findUnique({
           where: { id },
           include: {
             company: { select: { name: true } },
             responses: {
-              where: { id: body.responseId },
+              where: { id: responseId.trim() },
               include: { company: { select: { name: true } } },
             },
           },
@@ -79,6 +87,10 @@ export async function POST(
 
         if (tender.companyId !== membership.companyId) {
           return { ok: false, status: 403, error: "Only the tender owner can award it." };
+        }
+
+        if (locked.length !== 1) {
+          return { ok: false, status: 409, error: "This tender changed while you were awarding it. Refresh and try again." };
         }
 
         if (tender.awardedResponseId || tender.status === "AWARDED") {
@@ -108,6 +120,7 @@ export async function POST(
         const claimedAward = await tx.tender.updateMany({
           where: {
             id: tender.id,
+            companyId: membership.companyId,
             status: "OPEN",
             awardedResponseId: null,
           },
