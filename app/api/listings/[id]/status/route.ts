@@ -39,6 +39,10 @@ export async function POST(
     return NextResponse.json({ error: "Choose a valid listing action." }, { status: 400 });
   }
 
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Choose a valid listing action." }, { status: 400 });
+  }
+
   const action = body.action === "PAUSE" || body.action === "REOPEN" ? body.action : null;
   if (!action) {
     return NextResponse.json({ error: "Choose pause or reopen." }, { status: 400 });
