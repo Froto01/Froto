@@ -49,7 +49,7 @@ export async function POST(
     );
   }
 
-  const bidId = typeof body.bidId === "string" ? body.bidId : "";
+  const bidId = body && typeof body === "object" && !Array.isArray(body) && typeof body.bidId === "string" ? body.bidId : "";
 
   if (!bidId) {
     return NextResponse.json(
@@ -92,6 +92,13 @@ export async function POST(
 
   const result = await prisma.$transaction(
     async (tx): Promise<AwardResult> => {
+      // Use the same parent lock as bidding before reading award state.
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Listing" WHERE "id" = ${listingId} FOR UPDATE
+      `;
+      if (locked.length !== 1) {
+        return { ok: false, status: 404, error: "Listing not found." };
+      }
       const listing = await tx.listing.findUnique({
         where: {
           id: listingId,
@@ -173,6 +180,7 @@ export async function POST(
       const claimedAward = await tx.listing.updateMany({
         where: {
           id: listing.id,
+          companyId: membership.companyId,
           status: "ACTIVE",
           awardedBidId: null,
         },

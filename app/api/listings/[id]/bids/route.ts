@@ -54,6 +54,21 @@ export async function POST(
     return NextResponse.json({ error: "Invalid bid request." }, { status: 400 });
   }
 
+  // Reject malformed JSON shapes before coercion; preserve number/string inputs.
+  if (
+    !body ||
+    typeof body !== "object" ||
+    Array.isArray(body) ||
+    (typeof body.amount !== "number" && typeof body.amount !== "string") ||
+    // Validate original decimal text before Number() can round or coerce it.
+    (typeof body.amount === "string" && !/^\d+(?:\.\d{1,2})?$/.test(body.amount.trim()))
+  ) {
+    return NextResponse.json(
+      { error: "Enter a valid bid amount." },
+      { status: 400 }
+    );
+  }
+
   const amount = Number(body.amount);
 
   if (!Number.isFinite(amount) || amount <= 0) {
@@ -69,6 +84,15 @@ export async function POST(
       { status: 400 }
     );
   }
+
+  // Bid.amount is Decimal(12,2): ten integer digits and two cent digits.
+  if (amount > 9_999_999_999.99) {
+    return NextResponse.json(
+      { error: "Bid amount exceeds the supported maximum." },
+      { status: 400 }
+    );
+  }
+  const amountCents = Math.round(amount * 100);
 
   const user = await prisma.user.findUnique({
     where: {
@@ -108,6 +132,15 @@ export async function POST(
     try {
       result = await prisma.$transaction(
         async (tx): Promise<BidResult> => {
+          // Serialize bidding against awards that update this parent listing.
+          // Recheck the state and highest bid only after acquiring its lock.
+          const locked = await tx.$queryRaw<Array<{ id: string }>>`
+            SELECT "id" FROM "Listing" WHERE "id" = ${listingId} FOR UPDATE
+          `;
+          if (locked.length !== 1) {
+            return { ok: false, status: 404, error: "Listing not found." };
+          }
+
           const listing = await tx.listing.findUnique({
             where: {
               id: listingId,
@@ -166,9 +199,13 @@ export async function POST(
             ? Number(highestBid.amount)
             : Number(listing.startingBid);
           const increment = Number(listing.minimumBidIncrement);
-          const minimumNextBid = currentBid + increment;
+          // Persisted amounts are Decimal(12,2). Compare in integer cents to
+          // avoid rejecting exact-minimum bids due to binary floating point.
+          const incrementCents = Math.round(increment * 100);
+          const minimumNextBidCents = Math.round(currentBid * 100) + incrementCents;
+          const minimumNextBid = minimumNextBidCents / 100;
 
-          if (amount < minimumNextBid) {
+          if (amountCents < minimumNextBidCents) {
             return {
               ok: false,
               status: 400,
@@ -229,7 +266,7 @@ export async function POST(
               createdAt: bid.createdAt.toISOString(),
             },
             currentBid: Number(bid.amount),
-            minimumNextBid: Number(bid.amount) + increment,
+            minimumNextBid: (Math.round(Number(bid.amount) * 100) + incrementCents) / 100,
           };
         },
         {
@@ -238,8 +275,12 @@ export async function POST(
       );
       break;
     } catch (error) {
-      if (isTransactionConflict(error) && attempt < 2) {
-        continue;
+      if (isTransactionConflict(error)) {
+        if (attempt < 2) continue;
+        return NextResponse.json(
+          { error: "This listing changed while bidding. Refresh and try again." },
+          { status: 409 }
+        );
       }
 
       throw error;
