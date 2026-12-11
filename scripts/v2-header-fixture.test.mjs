@@ -133,11 +133,11 @@ async function renderDirections(rowSource, rowProps) {
     "class-variance-authority", "clsx", "tailwind-merge",
   ]);
   function load(id) {
-    if (id === "next/link") return ({ children, ...props }) => React.createElement("a", props, children);
+    if (id === "next/link") return function FixtureLink({ children, ...props }) { return React.createElement("a", props, children); };
     if (id === "next/navigation") return { usePathname: () => "/platform" };
-    if (id === "next/image") return ({ src, ...props }) => React.createElement("img", {
+    if (id === "next/image") return function FixtureImage(props) { return React.createElement("img", {
       ...props, src: "data:image/svg+xml,%3Csvg xmlns=%27http://www.w3.org/2000/svg%27 width=%27160%27 height=%27120%27%3E%3Crect width=%27160%27 height=%27120%27 fill=%27%23dbeafe%27/%3E%3C/svg%3E",
-    });
+    }); };
     if (dependencies.has(id)) return nativeRequire(id);
     if (!Object.hasOwn(compiledSources, id)) throw new Error("Unexpected layout import: " + id);
     if (cache.has(id)) return cache.get(id).exports;
