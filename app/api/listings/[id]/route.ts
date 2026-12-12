@@ -10,9 +10,9 @@ export const dynamic = "force-dynamic";
 const MANAGE_ROLES = new Set(["OWNER", "ADMIN", "MANAGER"]);
 
 function parseDateOnly(value: unknown) {
-  if (typeof value !== "string" || !value) return null;
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
   const date = new Date(`${value}T00:00:00.000Z`);
-  return Number.isNaN(date.getTime()) ? null : date;
+  return Number.isNaN(date.getTime()) || date.toISOString().slice(0, 10) !== value ? null : date;
 }
 
 export async function GET(
@@ -234,36 +234,13 @@ export async function PATCH(
     return NextResponse.json({ error: "Your company role cannot edit listings." }, { status: 403 });
   }
 
-  const existing = await prisma.listing.findUnique({
-    where: { id },
-    include: { _count: { select: { bids: true } } },
-  });
-
-  if (!existing) {
-    return NextResponse.json({ error: "Listing not found." }, { status: 404 });
-  }
-
-  if (existing.companyId !== membership.companyId) {
-    return NextResponse.json({ error: "Only the listing company can edit this listing." }, { status: 403 });
-  }
-
-  if (
-    (existing.status !== "ACTIVE" && existing.status !== "PAUSED") ||
-    existing.awardedBidId
-  ) {
-    return NextResponse.json({ error: "This listing can no longer be edited." }, { status: 409 });
-  }
-
-  if (existing._count.bids > 0) {
-    return NextResponse.json(
-      { error: "Listings are locked for editing after the first bid. You can cancel it instead." },
-      { status: 409 }
-    );
-  }
-
   let body: Record<string, unknown>;
   try {
-    body = (await request.json()) as Record<string, unknown>;
+    const parsed: unknown = await request.json();
+    if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) {
+      return NextResponse.json({ error: "Invalid listing update." }, { status: 400 });
+    }
+    body = parsed as Record<string, unknown>;
   } catch {
     return NextResponse.json({ error: "Invalid listing update." }, { status: 400 });
   }
@@ -278,7 +255,9 @@ export async function PATCH(
   const temperatureClass = typeof body.temperatureClass === "string" ? body.temperatureClass : "";
   const availableFrom = parseDateOnly(body.availableFrom);
   const availableTo = parseDateOnly(body.availableTo);
-  const startingBid = Number(body.startingBid);
+  const startingBid = typeof body.startingBid === "number" ||
+    (typeof body.startingBid === "string" && body.startingBid.trim() !== "")
+    ? Number(body.startingBid) : NaN;
   const minimumBidIncrement = Number(body.minimumBidIncrement);
   const biddingClosesAt = typeof body.biddingClosesAt === "string" ? new Date(body.biddingClosesAt) : null;
   const notes = typeof body.notes === "string" ? body.notes.trim() : "";
@@ -286,8 +265,8 @@ export async function PATCH(
   const allowedTemperatures = new Set(["ambient", "chilled", "frozen", "dangerous goods", "other"]);
 
   if (!title) return NextResponse.json({ error: "A listing title is required." }, { status: 400 });
-  if (!Number.isInteger(capacityAmount) || capacityAmount <= 0) {
-    return NextResponse.json({ error: "Capacity must be greater than zero." }, { status: 400 });
+  if (!Number.isSafeInteger(capacityAmount) || capacityAmount <= 0 || capacityAmount > 2147483647) {
+    return NextResponse.json({ error: "Capacity must be a whole number between 1 and 2147483647." }, { status: 400 });
   }
   if (!isLogisticsUnit(capacityUnit)) {
     return NextResponse.json({ error: "Choose a valid capacity unit." }, { status: 400 });
@@ -314,25 +293,79 @@ export async function PATCH(
     return NextResponse.json({ error: "Warehouse listings need a location." }, { status: 400 });
   }
 
-  const updated = await prisma.listing.update({
-    where: { id },
-    data: {
-      listingType,
-      title,
-      location: listingType === "Warehouse Space" ? location : null,
-      origin: listingType === "Transport Lane" ? origin : null,
-      destination: listingType === "Transport Lane" ? destination : null,
-      capacityAmount,
-      capacityUnit,
-      temperatureClass,
-      availableFrom,
-      availableTo,
-      startingBid,
-      minimumBidIncrement,
-      biddingClosesAt,
-      notes: notes || null,
-    },
-  });
+  try {
+    return await prisma.$transaction(async (tx) => {
+      // Use the same parent-row lock as the independent bid integrity draft.
+      // Scope the lock to this company so nonowners cannot lock another tenant's listing.
+      const locked = await tx.$queryRaw<Array<{ id: string }>>`
+        SELECT "id" FROM "Listing" WHERE "id" = ${id} AND "companyId" = ${membership.companyId} FOR UPDATE
+      `;
+      const existing = await tx.listing.findUnique({
+        where: { id },
+        include: { _count: { select: { bids: true } } },
+      });
+    
+      if (!existing) {
+        return NextResponse.json({ error: "Listing not found." }, { status: 404 });
+      }
+    
+      if (existing.companyId !== membership.companyId) {
+        return NextResponse.json({ error: "Only the listing company can edit this listing." }, { status: 403 });
+      }
 
-  return NextResponse.json({ success: true, listingId: updated.id });
+      if (locked.length !== 1) {
+        return NextResponse.json({ error: "Listing changed. Refresh and try again." }, { status: 409 });
+      }
+    
+      if (
+        (existing.status !== "ACTIVE" && existing.status !== "PAUSED") ||
+        existing.awardedBidId
+      ) {
+        return NextResponse.json({ error: "This listing can no longer be edited." }, { status: 409 });
+      }
+    
+      if (existing._count.bids > 0) {
+        return NextResponse.json(
+          { error: "Listings are locked for editing after the first bid. You can cancel it instead." },
+          { status: 409 }
+        );
+      }
+
+      // Recheck ownership, state and absence of bids in the atomic write.
+      const claimed = await tx.listing.updateMany({
+        where: {
+          id,
+          companyId: membership.companyId,
+          status: existing.status,
+          awardedBidId: null,
+          bids: { none: {} },
+        },
+        data: {
+          listingType,
+          title,
+          location: listingType === "Warehouse Space" ? location : null,
+          origin: listingType === "Transport Lane" ? origin : null,
+          destination: listingType === "Transport Lane" ? destination : null,
+          capacityAmount,
+          capacityUnit,
+          temperatureClass,
+          availableFrom,
+          availableTo,
+          startingBid,
+          minimumBidIncrement,
+          biddingClosesAt,
+          notes: notes || null,
+        },
+      });
+      if (claimed.count !== 1) {
+        return NextResponse.json({ error: "Listing changed. Refresh and try again." }, { status: 409 });
+      }
+      return NextResponse.json({ success: true, listingId: id });
+    }, { isolationLevel: "Serializable" });
+  } catch (error) {
+    if (typeof error === "object" && error !== null && "code" in error && error.code === "P2034") {
+      return NextResponse.json({ error: "Listing changed. Refresh and try again." }, { status: 409 });
+    }
+    throw error;
+  }
 }
