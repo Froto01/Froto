@@ -20,18 +20,28 @@ export default function SpotRequirementPage() {
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState("");
 
-  const load=useCallback(async()=>{
-    const detail=await fetch(`/api/spot-requirements/${id}`,{cache:"no-store"});
+  const load=useCallback(async(signal?:AbortSignal)=>{
+    const detail=await fetch(`/api/spot-requirements/${id}`,{cache:"no-store",signal});
     const data=await detail.json();
+    if(signal?.aborted)return;
     if(!detail.ok) throw new Error(data.error||"Could not load spot requirement.");
     setObservedAt(Date.now());
     setRequirement(data.requirement); setViewer(data.viewerType); setOwnOffer(data.ownOffer||null);
     if(data.viewerType==="OWNER"){
-      const res=await fetch(`/api/spot-requirements/${id}/offers`,{cache:"no-store"}); const offersData=await res.json();
+      const res=await fetch(`/api/spot-requirements/${id}/offers`,{cache:"no-store",signal}); const offersData=await res.json();
+      if(signal?.aborted)return;
       if(!res.ok) throw new Error(offersData.error||"Could not load offers."); setOffers(offersData.offers||[]);
     }
   },[id]);
-  useEffect(()=>{load().catch(e=>setError(e instanceof Error?e.message:"Could not load requirement."));},[load]);
+  useEffect(()=>{
+    const controller=new AbortController();
+    void Promise.resolve().then(()=>{
+      if(!controller.signal.aborted)return load(controller.signal);
+    }).catch(e=>{
+      if(!controller.signal.aborted)setError(e instanceof Error?e.message:"Could not load requirement.");
+    });
+    return ()=>controller.abort();
+  },[load]);
 
   const offerDeadline=requirement?.offersCloseAt?new Date(requirement.offersCloseAt).getTime():null;
   useEffect(()=>{
