@@ -11,6 +11,8 @@ export function buildDashboardJobCountFilters(companyId: string) {
     OR: [{ buyerCompanyId: companyId }, { providerCompanyId: companyId }],
   };
   return {
+    // All company jobs, including cancelled and unknown states; not an action count.
+    all: involved,
     // Unknown statuses may require additional policy review before being called actionable.
     unfinished: { ...involved, status: { notIn: ["COMPLETED", "CANCELLED"] } },
     // Provider-side only: the buyer is not the supplier who won an award.
@@ -37,5 +39,24 @@ export function buildOpenBidListingCountFilter(companyId: string, asOf: Date) {
     awardedBidId: null,
     OR: [{ biddingClosesAt: null }, { biddingClosesAt: { gt: asOf } }],
     bids: { some: { bidderCompanyId: companyId } },
+  };
+}
+
+/**
+ * Read-only reporting projection of the existing DELIVERED -> COMPLETED job
+ * action. The status endpoint remains authoritative; this is not authorization.
+ * The detail page treats a dual-sided company as buyer, and cannot display a
+ * job with no transaction source, so neither is advertised as actionable here.
+ */
+export function buildCompletionRequestFilter(companyId: string, membershipRole: string) {
+  if (typeof companyId !== "string" || !companyId.trim()) {
+    throw new TypeError("A company ID is required");
+  }
+  if (!["OWNER", "ADMIN", "MANAGER", "DISPATCHER", "WAREHOUSE"].includes(membershipRole)) return null;
+  return {
+    providerCompanyId: companyId,
+    buyerCompanyId: { not: companyId },
+    status: "DELIVERED",
+    OR: [{ listingId: { not: null } }, { tenderId: { not: null } }, { spotRequirementId: { not: null } }],
   };
 }

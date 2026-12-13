@@ -19,17 +19,17 @@ const CATALOG = [
 
 const CATEGORIES = ["All", ...Array.from(new Set(CATALOG.map(p => p.category)))];
 
-function formatAUD(value: number) {
+function formatAUD(value) {
   return new Intl.NumberFormat("en-AU", { style: "currency", currency: "AUD" }).format(value);
 }
 
 export default function EcommerceStarter() {
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("All");
-  const [minPrice, setMinPrice] = useState<string>("");
-  const [maxPrice, setMaxPrice] = useState<string>("");
+  const [minPrice, setMinPrice] = useState("");
+  const [maxPrice, setMaxPrice] = useState("");
   const [cartOpen, setCartOpen] = useState(false);
-  const [cart, setCart] = useState<Record<string, number>>({});
+  const [cart, setCart] = useState({});
 
   const filtered = useMemo(() => {
     const q = query.toLowerCase();
@@ -44,25 +44,25 @@ export default function EcommerceStarter() {
   const cartItems = useMemo(() => {
     const items = Object.entries(cart)
       .filter(([, qty]) => qty > 0)
-      .map(([id, qty]) => ({ ...CATALOG.find(p => p.id === id)!, qty }));
+      .map(([id, qty]) => ({ ...CATALOG.find(p => p.id === id), qty }));
     const subtotal = items.reduce((s, i) => s + i.price * i.qty, 0);
     const gst = subtotal * 0.1; // AU GST 10%
     const total = subtotal + gst;
     return { items, subtotal, gst, total };
   }, [cart]);
 
-  function addToCart(id: string) {
+  function addToCart(id) {
     setCart(prev => ({ ...prev, [id]: (prev[id] || 0) + 1 }));
     setCartOpen(true);
   }
-  function removeFromCart(id: string) {
+  function removeFromCart(id) {
     setCart(prev => {
       const next = { ...prev };
       delete next[id];
       return next;
     });
   }
-  function changeQty(id: string, delta: number) {
+  function changeQty(id, delta) {
     setCart(prev => ({ ...prev, [id]: Math.max(0, (prev[id] || 0) + delta) }));
   }
 

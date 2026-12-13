@@ -27,12 +27,17 @@ function formatDateTime(value: Date) {
   }).format(value);
 }
 
-function tenderState(tender: { status: string; awardedResponseId: string | null; responseClosesAt: Date }) {
+function tenderState(tender: { status: string; awardedResponseId: string | null; responseClosesAt: Date }, nowMs: number) {
   if (tender.awardedResponseId || tender.status === "AWARDED") return "Awarded";
   if (tender.status === "CANCELLED") return "Cancelled";
   if (tender.status !== "OPEN") return tender.status.charAt(0) + tender.status.slice(1).toLowerCase();
-  if (tender.responseClosesAt.getTime() <= Date.now()) return "Responses closed";
+  if (tender.responseClosesAt.getTime() <= nowMs) return "Responses closed";
   return "Open";
+}
+
+async function loadTenderDisplayTimeMs() {
+  // Use one request-time snapshot for labels, counts and display controls.
+  return Date.now();
 }
 
 export default async function TenderWorkspacePage() {
@@ -69,12 +74,13 @@ export default async function TenderWorkspacePage() {
     }),
   ]);
 
+  const nowMs = await loadTenderDisplayTimeMs();
   const openOwned = myTenders.filter(
-    (tender) => tender.status === "OPEN" && !tender.awardedResponseId && tender.responseClosesAt.getTime() > Date.now()
+    (tender) => tender.status === "OPEN" && !tender.awardedResponseId && tender.responseClosesAt.getTime() > nowMs
   ).length;
   const responsesWon = myResponses.filter((response) => response.tender.awardedResponseId === response.id).length;
   const liveResponses = myResponses.filter(
-    (response) => response.tender.status === "OPEN" && !response.tender.awardedResponseId && response.tender.responseClosesAt.getTime() > Date.now()
+    (response) => response.tender.status === "OPEN" && !response.tender.awardedResponseId && response.tender.responseClosesAt.getTime() > nowMs
   ).length;
 
   return (
@@ -107,8 +113,8 @@ export default async function TenderWorkspacePage() {
           <CardHeader><CardTitle className="flex items-center gap-2 text-xl text-froto-navy"><ClipboardList className="h-5 w-5 text-froto-green" />My Tenders</CardTitle></CardHeader>
           <CardContent className="space-y-3">
             {myTenders.length === 0 ? <p className="rounded-2xl bg-slate-50 p-4 text-sm text-slate-500">No tenders created yet.</p> : myTenders.map((tender) => {
-              const state = tenderState(tender);
-              const editable = tender.status === "OPEN" && !tender.awardedResponseId && tender.responseClosesAt.getTime() > Date.now() && tender._count.responses === 0;
+              const state = tenderState(tender, nowMs);
+              const editable = tender.status === "OPEN" && !tender.awardedResponseId && tender.responseClosesAt.getTime() > nowMs && tender._count.responses === 0;
               const cancellable = !tender.awardedResponseId && tender.status !== "AWARDED" && tender.status !== "CANCELLED";
               return (
                 <div key={tender.id} className="rounded-2xl border border-slate-200 bg-slate-50/60 p-4">
@@ -134,7 +140,7 @@ export default async function TenderWorkspacePage() {
               const won = response.tender.awardedResponseId === response.id;
               const unsuccessful = Boolean(response.tender.awardedResponseId) && !won;
               const cancelled = response.tender.status === "CANCELLED";
-              const live = response.tender.status === "OPEN" && !response.tender.awardedResponseId && response.tender.responseClosesAt.getTime() > Date.now();
+              const live = response.tender.status === "OPEN" && !response.tender.awardedResponseId && response.tender.responseClosesAt.getTime() > nowMs;
               const outcome = won ? "Won" : unsuccessful ? "Unsuccessful" : cancelled ? "Cancelled" : live ? "Live" : "Awaiting award";
               return (
                 <Link key={response.id} href={`/platform/tenders/${response.tenderId}`} className="block rounded-2xl border border-slate-200 bg-slate-50/60 p-4 transition-colors hover:border-froto-teal/20 hover:bg-teal-50/35">
