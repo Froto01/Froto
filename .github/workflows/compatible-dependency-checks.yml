@@ -62,3 +62,87 @@ jobs:
             ${{ runner.temp }}/final-audit.json
             ${{ runner.temp }}/runtime-audit.json
           retention-days: 7
+
+  lint-chain-candidate:
+    if: github.event_name == 'push' && github.ref_name == 'security/dependency-compatible-audit-20261124'
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.sha }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Resolve candidate in a disposable source copy
+        shell: bash
+        run: |
+          set -euo pipefail
+          candidate="$RUNNER_TEMP/lint-chain-candidate"
+          mkdir -p "$candidate"
+          git archive HEAD | tar -x -C "$candidate"
+          cd "$candidate"
+          npm install --package-lock-only --ignore-scripts --save-dev --save-exact eslint-config-next@16.4.6
+          npm update --package-lock-only --ignore-scripts typescript-eslint
+          node <<'NODE'
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          const read=p=>JSON.parse(fs.readFileSync(p,'utf8'));
+          const original=read(process.env.GITHUB_WORKSPACE+'/package.json');
+          const manifest=read('package.json');
+          assert.deepEqual(manifest,{...original,devDependencies:{...original.devDependencies,'eslint-config-next':'16.4.6'}});
+          const before=read(process.env.GITHUB_WORKSPACE+'/package-lock.json').packages;
+          const p=read('package-lock.json').packages;
+          for(const [k,v] of Object.entries(before)) if(k && !v.dev) {
+            assert.equal(p[k]?.version,v.version,'Non-dev version changed: '+k);
+            assert.equal(p[k]?.integrity,v.integrity,'Non-dev integrity changed: '+k);
+          }
+          assert.equal(p['node_modules/eslint-config-next'].version,'16.4.6');
+          assert.equal(p['node_modules/typescript-eslint'].version,'8.75.0');
+          const estree=p['node_modules/@typescript-eslint/typescript-estree'];
+          assert.equal(estree.version,'8.75.0');
+          assert.equal(estree.dependencies.minimatch,'^11.0.1');
+          const mm=p['node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch'] || p['node_modules/@typescript-eslint/node_modules/minimatch'] || p['node_modules/minimatch'];
+          const [major,minor,patch]=mm.version.split('.').map(Number);
+          assert(major===11 && (minor>0 || patch>=1));
+          console.log('LINT_CHAIN_CANDIDATE',JSON.stringify({config:'16.4.6',typescriptEslint:estree.version,minimatch:mm.version}));
+          NODE
+          git -C "$GITHUB_WORKSPACE" diff --exit-code -- package.json package-lock.json
+      - name: Install and measure candidate advisories
+        shell: bash
+        working-directory: ${{ runner.temp }}/lint-chain-candidate
+        run: |
+          set -euo pipefail
+          npm ci
+          npm audit --json > full-audit.json || true
+          npm audit --omit=dev --json > runtime-audit.json || true
+          node <<'NODE'
+          const assert=require('node:assert/strict');
+          const fs=require('node:fs');
+          for(const name of ['full','runtime']) {
+            const a=JSON.parse(fs.readFileSync(name+'-audit.json','utf8'));
+            assert(a.metadata?.vulnerabilities && !a.error,'Audit unavailable: '+name);
+            console.log('LINT_CHAIN_AUDIT_'+name.toUpperCase(),JSON.stringify(a.metadata.vulnerabilities));
+            assert(a.metadata.vulnerabilities.critical===0 && a.metadata.vulnerabilities.high<=3,'High-risk regression');
+            assert(!Object.values(a.vulnerabilities||{}).some(v=>(v.via||[]).some(x=>typeof x==='object' && x.url?.includes('GHSA-g3hv-75wg-m249'))),'minimatch advisory remains');
+          }
+          NODE
+      - name: Candidate regression and TypeScript
+        working-directory: ${{ runner.temp }}/lint-chain-candidate
+        run: |
+          npm test
+          npx tsc --noEmit
+      - name: Candidate strict lint (not a release gate override)
+        working-directory: ${{ runner.temp }}/lint-chain-candidate
+        run: npm run lint
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: lint-chain-candidate-evidence
+          path: |
+            ${{ runner.temp }}/lint-chain-candidate/package.json
+            ${{ runner.temp }}/lint-chain-candidate/package-lock.json
+            ${{ runner.temp }}/lint-chain-candidate/full-audit.json
+            ${{ runner.temp }}/lint-chain-candidate/runtime-audit.json
+          retention-days: 7
