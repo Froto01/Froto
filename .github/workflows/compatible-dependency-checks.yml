@@ -83,30 +83,39 @@ jobs:
           mkdir -p "$candidate"
           git archive HEAD | tar -x -C "$candidate"
           cd "$candidate"
-          npm install --package-lock-only --ignore-scripts --save-dev --save-exact eslint-config-next@16.4.6
-          npm update --package-lock-only --ignore-scripts typescript-eslint
+          npm --version
+          npm update --package-lock-only --ignore-scripts --no-audit --no-fund typescript-eslint
+          cmp package.json "$GITHUB_WORKSPACE/package.json"
           node <<'NODE'
-          const assert=require('node:assert/strict');
           const fs=require('node:fs');
           const read=p=>JSON.parse(fs.readFileSync(p,'utf8'));
+          const before=read(process.env.GITHUB_WORKSPACE+'/package-lock.json').packages;
+          const after=read('package-lock.json').packages;
           const original=read(process.env.GITHUB_WORKSPACE+'/package.json');
           const manifest=read('package.json');
-          assert.deepEqual(manifest,{...original,devDependencies:{...original.devDependencies,'eslint-config-next':'16.4.6'}});
-          const before=read(process.env.GITHUB_WORKSPACE+'/package-lock.json').packages;
-          const p=read('package-lock.json').packages;
-          for(const [k,v] of Object.entries(before)) if(k && !v.dev) {
-            assert.equal(p[k]?.version,v.version,'Non-dev version changed: '+k);
-            assert.equal(p[k]?.integrity,v.integrity,'Non-dev integrity changed: '+k);
+          function validate(before,after,original,manifest){
+            const check=(ok,message)=>{if(!ok)throw Error(message)};
+            const canonical=v=>Array.isArray(v)?v.map(canonical):v&&typeof v==='object'?Object.fromEntries(Object.keys(v).sort().map(k=>[k,canonical(v[k])])):v;
+            const same=(a,b)=>JSON.stringify(canonical(a))===JSON.stringify(canonical(b));
+            check(same(manifest,original),'Manifest changed');
+            check(same(after[''],before['']),'Root lock record changed');
+            const runtime=p=>Object.fromEntries(Object.entries(p).filter(([k,v])=>k&&!v.dev));
+            check(same(runtime(after),runtime(before)),'Non-dev lock records changed');
+            for(const name of ['eslint-config-next','@next/eslint-plugin-next','eslint-plugin-react-hooks']){
+              const k='node_modules/'+name;
+              check(before[k]&&same(after[k],before[k]),'Lint rule package changed: '+name);
+            }
+            check(after['node_modules/typescript-eslint']?.version==='8.75.0','Unexpected typescript-eslint version');
+            const estree=after['node_modules/@typescript-eslint/typescript-estree'];
+            check(estree?.version==='8.75.0'&&estree.dependencies?.minimatch==='^11.0.1','Unexpected estree version or range');
+            const mm=after['node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch']||after['node_modules/@typescript-eslint/node_modules/minimatch']||after['node_modules/minimatch'];
+            check(mm?.version==='11.0.13','Unexpected minimatch version');
+            for(const [k,v] of Object.entries(after)) if(k.endsWith('/minimatch')){
+              check(v.version==='3.1.5'||v.version==='11.0.13','Unexpected additional minimatch version: '+k);
+            }
+            return {typescriptEslint:estree.version,minimatch:mm.version,runtimeRecords:Object.keys(runtime(after)).length};
           }
-          assert.equal(p['node_modules/eslint-config-next'].version,'16.4.6');
-          assert.equal(p['node_modules/typescript-eslint'].version,'8.75.0');
-          const estree=p['node_modules/@typescript-eslint/typescript-estree'];
-          assert.equal(estree.version,'8.75.0');
-          assert.equal(estree.dependencies.minimatch,'^11.0.1');
-          const mm=p['node_modules/@typescript-eslint/typescript-estree/node_modules/minimatch'] || p['node_modules/@typescript-eslint/node_modules/minimatch'] || p['node_modules/minimatch'];
-          const [major,minor,patch]=mm.version.split('.').map(Number);
-          assert(major===11 && (minor>0 || patch>=1));
-          console.log('LINT_CHAIN_CANDIDATE',JSON.stringify({config:'16.4.6',typescriptEslint:estree.version,minimatch:mm.version}));
+          console.log('NARROW_LINT_CHAIN_CANDIDATE',JSON.stringify(validate(before,after,original,manifest)));
           NODE
           git -C "$GITHUB_WORKSPACE" diff --exit-code -- package.json package-lock.json
       - name: Install and measure candidate advisories
@@ -118,14 +127,19 @@ jobs:
           npm audit --json > full-audit.json || true
           npm audit --omit=dev --json > runtime-audit.json || true
           node <<'NODE'
-          const assert=require('node:assert/strict');
           const fs=require('node:fs');
-          for(const name of ['full','runtime']) {
+          function validateAudit(a){
+            const check=(ok,message)=>{if(!ok)throw Error(message)};
+            check(a.metadata?.vulnerabilities&&!a.error,'Audit unavailable');
+            const counts=a.metadata.vulnerabilities;
+            check(counts.critical===0&&counts.high<=3&&counts.moderate===0&&counts.low===0,'Unexpected residual advisory counts');
+            const ids=['GHSA-g3hv-75wg-m249','GHSA-c859-jr93-m5j4'];
+            check(!Object.values(a.vulnerabilities||{}).some(v=>(v.via||[]).some(x=>typeof x==='object'&&ids.some(id=>x.url?.includes(id)))),'Minimatch advisory remains');
+            return counts;
+          }
+          for(const name of ['full','runtime']){
             const a=JSON.parse(fs.readFileSync(name+'-audit.json','utf8'));
-            assert(a.metadata?.vulnerabilities && !a.error,'Audit unavailable: '+name);
-            console.log('LINT_CHAIN_AUDIT_'+name.toUpperCase(),JSON.stringify(a.metadata.vulnerabilities));
-            assert(a.metadata.vulnerabilities.critical===0 && a.metadata.vulnerabilities.high<=3,'High-risk regression');
-            assert(!Object.values(a.vulnerabilities||{}).some(v=>(v.via||[]).some(x=>typeof x==='object' && x.url?.includes('GHSA-g3hv-75wg-m249'))),'minimatch advisory remains');
+            console.log('NARROW_LINT_CHAIN_AUDIT_'+name.toUpperCase(),JSON.stringify(validateAudit(a)));
           }
           NODE
       - name: Candidate regression and TypeScript
