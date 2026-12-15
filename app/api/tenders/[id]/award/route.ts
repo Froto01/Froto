@@ -173,7 +173,7 @@ export async function POST(
           },
         });
 
-        await createJobFeeSnapshotIfApplicable({
+        const feeSnapshot = await createJobFeeSnapshotIfApplicable({
           tx,
           transactionType: "TENDER_JOB",
           sourceId: createdJob.id,
@@ -186,6 +186,11 @@ export async function POST(
             awardedTenderResponseId: response.id,
           },
         });
+
+        // Reject within the transaction so every staged award write rolls back.
+        if (feeSnapshot === null) {
+          throw new Error("No applicable active fee rule exists for this award.");
+        }
 
         await tx.notification.create({
           data: {

@@ -23,7 +23,9 @@ jobs:
       - run: npm ci
       - run: npm test
       - run: node --test lib/tender-response-race.test.mjs
+      - run: node --test lib/tender-award-fee-rollback.test.mjs
       - run: npx tsc --noEmit
+      - run: npx eslint 'app/api/tenders/[id]/award/route.ts' lib/tender-award-fee-rollback.test.mjs
       - run: npx eslint 'app/api/tenders/[id]/responses/route.ts' lib/tender-response-race.test.mjs
       - name: Read-only dependency advisory inventory
         shell: bash
