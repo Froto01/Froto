@@ -219,7 +219,7 @@ export async function POST(
         },
       });
 
-      await createJobFeeSnapshotIfApplicable({
+      const feeSnapshot = await createJobFeeSnapshotIfApplicable({
         tx,
         transactionType: "MARKETPLACE_JOB",
         sourceId: job.id,
@@ -232,6 +232,11 @@ export async function POST(
           awardedBidId: bid.id,
         },
       });
+
+      // A missing rule must reject the transaction, not commit an unbilled award.
+      if (feeSnapshot === null) {
+        throw new Error("No applicable active fee rule exists for this award.");
+      }
 
       await tx.notification.create({
         data: {
