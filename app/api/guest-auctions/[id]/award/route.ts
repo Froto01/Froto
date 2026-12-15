@@ -119,7 +119,7 @@ export async function POST(
       data: { status: "AWARDED" },
     });
 
-    await createGuestAuctionFeeSnapshotIfApplicable({
+    const feeSnapshot = await createGuestAuctionFeeSnapshotIfApplicable({
       tx,
       sourceId: auction.id,
       transactionAmount: bid.amount,
@@ -131,6 +131,11 @@ export async function POST(
         guestCustomerUserId: user.id,
       },
     });
+
+    // Reject inside the transaction so every staged award write rolls back.
+    if (feeSnapshot === null) {
+      throw new Error("No applicable active fee rule exists for this award.");
+    }
 
     await tx.notification.create({
       data: {
