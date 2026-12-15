@@ -31,6 +31,10 @@ export async function POST(
     return NextResponse.json({ error: "Invalid award request." }, { status: 400 });
   }
 
+  if (!body || typeof body !== "object" || Array.isArray(body)) {
+    return NextResponse.json({ error: "Invalid award request." }, { status: 400 });
+  }
+
   const bidId = typeof body.bidId === "string" ? body.bidId.trim() : "";
   const closeEarly = body.closeEarly === true;
 
@@ -39,6 +43,10 @@ export async function POST(
   }
 
   const result = await prisma.$transaction(async (tx) => {
+    const rows = await tx.$queryRaw<Array<{ id: string }>>`
+      SELECT "id" FROM "GuestAuction" WHERE "id" = ${id} FOR UPDATE
+    `;
+    if (rows.length !== 1) return { ok: false as const, status: 404, error: "Guest auction not found." };
     const auction = await tx.guestAuction.findUnique({
       where: { id },
       select: {
@@ -88,7 +96,7 @@ export async function POST(
     const awardedAt = new Date();
 
     const claimedAward = await tx.guestAuction.updateMany({
-      where: { id: auction.id, status: "OPEN", awardedBidId: null },
+      where: { id: auction.id, createdByUserId: user.id, status: "OPEN", awardedBidId: null },
       data: {
         awardedBidId: bid.id,
         awardedAt,
@@ -111,7 +119,7 @@ export async function POST(
       data: { status: "AWARDED" },
     });
 
-    await createGuestAuctionFeeSnapshotIfApplicable({
+    const feeSnapshot = await createGuestAuctionFeeSnapshotIfApplicable({
       tx,
       sourceId: auction.id,
       transactionAmount: bid.amount,
@@ -123,6 +131,11 @@ export async function POST(
         guestCustomerUserId: user.id,
       },
     });
+
+    // Reject inside the transaction so every staged award write rolls back.
+    if (feeSnapshot === null) {
+      throw new Error("No applicable active fee rule exists for this award.");
+    }
 
     await tx.notification.create({
       data: {
