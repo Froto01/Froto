@@ -72,7 +72,10 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
       events: { create: { eventType: "AWARDED", actorUserId: user.id, actorCompanyId: membership.companyId, note: `Awarded to ${offer.company.name}`, metadata: { spotRequirementId: requirement.id, awardedSpotOfferId: offer.id, amount: Number(offer.amount), winnerCompanyName: offer.company.name } } },
     } });
 
-    await createJobFeeSnapshotIfApplicable({ tx, transactionType: "MARKETPLACE_JOB", sourceId: job.id, transactionAmount: offer.amount, buyerCompanyId: requirement.companyId, providerCompanyId: offer.companyId, calculatedAt: awardedAt, metadata: { spotRequirementId: requirement.id, awardedSpotOfferId: offer.id } });
+    const feeSnapshot = await createJobFeeSnapshotIfApplicable({ tx, transactionType: "MARKETPLACE_JOB", sourceId: job.id, transactionAmount: offer.amount, buyerCompanyId: requirement.companyId, providerCompanyId: offer.companyId, calculatedAt: awardedAt, metadata: { spotRequirementId: requirement.id, awardedSpotOfferId: offer.id } });
+    if (feeSnapshot === null) {
+      throw new Error("No applicable active fee rule exists for this award.");
+    }
 
     await tx.notification.create({ data: { companyId: offer.companyId, type: "SPOT_REQUIREMENT_AWARD_WON", title: "You won a spot logistics job", message: `Your company was selected for ${requirement.title} for ${Number(offer.amount).toLocaleString("en-AU", { style: "currency", currency: "AUD" })}. Accept the job to continue.`, href: `/platform/jobs/${job.id}`, metadata: { spotRequirementId: requirement.id, offerId: offer.id, jobId: job.id } } });
 
