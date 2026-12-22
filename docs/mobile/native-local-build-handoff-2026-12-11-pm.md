@@ -1,0 +1,31 @@
+# Native local build handoff | 11 December 2026, afternoon Brisbane AEST
+
+DRAFT ONLY / RELEASE NO-GO. Complements the morning native feasibility evidence. Australia first, existing Froto brand and supply-chain spot-market positioning unchanged. No framework selected and no executable changes in this documentation commit.
+
+## Verified repository and preview evidence
+
+- Existing draft #55 parent `b9908fab63a1fd46e4dd8ee936d358690644cad9`, shared baseline `38627662a93ab6cd7e35a792a46a62de82010904`. Re-read #41, five refinements, #43, 30 open draft PRs and six guest/notification source routes. No running or queued Actions at preflight.
+- Exact morning SHA now has [Vercel READY preview](https://vercel.com/david-froto-project/froto/EpUaod9qDSBXg5V8322TWGbVMvVL), target null, Git metadata matches #55 branch, combined Vercel status success. Only the approved documentation-only incidental preview is evidenced; this is not a mobile build. Exact push and PR Actions lists empty.
+- Website worker's latest #58 [Actions 48717206342](https://github.com/Froto01/Froto/actions/runs/48717206342) completed failure, strict full lint failed; npm test, targeted synthetic checks, TypeScript, targeted lint and isolated browser fixture steps completed successfully. Not mobile CI. #57/#59 guest security and #65 dependencies remain independent unmerged drafts.
+
+## Actual local build handoff (not committed)
+
+Repackaged the morning Swift and Kotlin capture shells into a minimal Android Gradle project with launcher manifest, and a macOS command-line iOS Simulator build recipe with UIKit app entry and Info.plist. No new product functionality, no upload, no production connection or external photo processing. Local artifact `Froto_native_build_handoff_2026-12-11_PM.zip`, SHA-256 `4844bbd894ce81f9817159076b963254b5d23bc0e3329dd94f1034af7a2e76f6`, 21 file hashes and archive integrity checked. Not a repository artifact.
+
+Executed on Linux: `python tests/test_project.py -v` **12/12 structural and guard checks passed**; Swift host 10/10 and Kotlin/JVM host 10/10 rerun, same ten scenarios on two host cores; Swift platform syntax parse PASS (no UIKit typecheck). Both actual build entrypoints invoked and stopped at missing-tool preflight exit 2; no Android or iOS compiler/linker run. No APK, .app or actual device test. No old Node/browser suite rerun.
+
+### Exact prerequisites and commands
+
+- Android: network-enabled isolated development host, JDK 17, Gradle 8.9 (no wrapper bundled), Android SDK API 35, Build Tools 34.0.0; ANDROID_HOME. Pinned AGP 8.7.2 and Kotlin 2.1.20, historical evaluation versions with documented compatibility, not a production dependency recommendation. `cd android && ./build-local.sh` runs only `:app:assembleDebug`; no Google Play account needed for this build. Expected output app/build/outputs/apk/debug/app-debug.apk, NOT produced. References: https://developer.android.com/build/releases/agp-8-7-0-release-notes and https://kotlinlang.org/docs/gradle-configure-project.html.
+- iOS: Mac with full Xcode and iOS Simulator SDK, active Xcode developer directory, arm64 or x86_64. `cd ios && ./build-simulator.sh` compiles and packages a simulator-only .app using xcrun swiftc and local ad-hoc signing, no Apple account. This is an unvalidated command-line recipe, not an Xcode project; no install or launch automated. Physical device testing requires separate local Xcode target/provisioning; paid account not needed for simulator. Reference: https://developer.apple.com/documentation/xcode/xcode-command-line-tool-reference.
+- Current Linux host has JDK 21, no Gradle, SDK or Xcode; registry DNS remains unavailable. No SDK installed, purchase or account setup attempted.
+
+## API boundaries and outstanding work
+
+The existing [API inventory](foundation-api-gap-inventory-2026-11-14.md) remains applicable at unchanged baseline. Guest post requires individual without company membership; addresses/dates/notes currently free text or date values; structured photos/dimensions/provenance, access, time windows and coverage are gaps. Courier company private bid uses amount/lead time/service description; typed vehicle/crew/windows and eligibility pending. Owner compare/award and courier ACCEPT/START/DELIVER vs customer COMPLETE exist; funding is not the fee snapshot. PIN/photo completion evidence, upload exceptions and separate confirmation pending. Existing notifications feed/read receipts/web hrefs, not native push or deep links. First-membership selection and guest detail visibility need independent role/tenant review. No client mutation retry without authoritative reconciliation; idempotency receipts not evidenced. Camera/map denial fallbacks and AU timezone/addresses needed, no continuous tracking. Sandbox payment states designed only, disabled. Website owns shared records/contract; mobile owns native capture/UI. No security, fee, auth or database changes.
+
+React Native/Expo/TypeScript remains evaluation preference for shared UX, Flutter and separate Swift/Kotlin alternatives; these local shells are feasibility work not a production two-codebase decision. Android capture still thumbnail-only; iOS detects image return only; manual fallback is a notice, not dimension editor. Mandatory launch scanning on both platforms remains blocked by actual full-resolution capture/device trials.
+
+## Next gates
+
+FAILED/BLOCKED: missing Android and Apple build host prerequisites; website strict lint remains independent failed gate. NOT RUN: platform build, simulator install/launch, real-device camera, accuracy, backend integration, sandbox payments, store signing, npm/TS/lint/Next build. Next: (1) use suitable isolated build hosts and capture actual compiler logs; (2) implement full-resolution capture and physical device acceptance; (3) reconcile shared confirmed dimensions/provenance/evidence with backend owner and perform paired accuracy trials. David action: no purchase or developer account setup yet; suitable build host access is the immediate prerequisite. Executable commits remain outside approved automatic-preview exception; no broader approval inferred. Rollback discard this unmerged documentation increment. PM handoff via #43, Project task summary, not separate chat delivery.
